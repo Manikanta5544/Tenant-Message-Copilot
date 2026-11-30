@@ -9,14 +9,16 @@ import { redact } from "@/core/redact";
 import { runPipeline, type PipelineOutput, type TraceEvent } from "@/core/pipeline";
 import type { LLMProvider } from "@/core/provider";
 import type { Language } from "@/core/types";
-import { dbBudget, reserveRunSlot } from "./budget";
+import { dbBudget } from "./budget";
 import { clearInboxCache } from "./inbox-cache";
-import { appUrl, connectClient, withScope, type Queryable } from "./client";
+import { appUrl, queryOnce, withScope } from "./client";
 import { DEMO_ORG_ID } from "./ids";
+import type { ReviewRow } from "./review";
 import { makeScopedStore } from "./store";
+import { createTraceWriter, WRITE_TRACE } from "./trace-writer";
 
 export const MAX_MESSAGE_CHARS = 1000;
-export const STALE_RUN_SECONDS = 90;
+const STALE_RUN_SECONDS = 90;
 
 export interface InboxRow {
   message_id: string; text: string; created_at: string; scenario_label: string | null; source: "seeded" | "live";
@@ -89,7 +91,9 @@ export interface RunView {
 export interface TraceRow { seq: number; stage: string; model: string | null; tokens_in: number; tokens_out: number; cost_micro_usd: number; latency_ms: number; outcome: string; payload: unknown; created_at: string }
 
 type TraceDbRow = { seq: number; stage: string; model: string | null; tokens_in: number; tokens_out: number; cost: string | number; latency_ms: number; outcome: string; payload: unknown; created_at: string | Date };
-type RunRow = Record<string, unknown> & { id: string; message_id: string; message_text: string; name: string; unit: string; preferred_language: Language; prompt_version: string; mode: string; intent: string | null; urgency: string | null; language: string | null; route: string | null; status: string; created_at: string | Date; finished_at: string | Date | null; flags: string[] | null; route_reasons: string[] | null; segments: RunView["segments"] | null; facts: RunView["facts"] | null; verification: RunView["verification"] | null };
+type RunRow = Record<string, unknown> & { id: string; message_id: string; resident_id: string; message_text: string; name: string; unit: string; preferred_language: Language; prompt_version: string; mode: string; intent: string | null; urgency: string | null; language: string | null; route: string | null; status: string; created_at: string | Date; finished_at: string | Date | null; flags: string[] | null; route_reasons: string[] | null; segments: RunView["segments"] | null; facts: RunView["facts"] | null; verification: RunView["verification"] | null };
+const toTraceRow = (t: TraceDbRow): TraceRow => ({ seq: t.seq, stage: t.stage, model: t.model, tokens_in: t.tokens_in, tokens_out: t.tokens_out, cost_micro_usd: Number(t.cost), latency_ms: t.latency_ms, outcome: t.outcome, payload: redact(t.payload), created_at: new Date(t.created_at).toISOString() });
+export const toReviewRow = (r: ReviewRow): ReviewRow => ({ id: r.id, run_id: r.run_id, action: r.action, edited_text: r.edited_text, created_at: new Date(r.created_at).toISOString() });
 function toView(x: RunRow): RunView {
   const flags: string[] = x.flags ?? [];
   return {
@@ -105,32 +109,47 @@ const RUN_FROM = `FROM runs r JOIN messages m ON m.id = r.message_id JOIN reside
 const TRACE_JSON = `COALESCE((SELECT json_agg(x ORDER BY x.seq) FROM (SELECT seq, stage, model, tokens_in, tokens_out, cost_micro_usd::text AS cost, latency_ms, outcome, payload, created_at
                           FROM trace_events WHERE run_id = r.id ORDER BY seq) x), '[]'::json)`;
 
+/** The caller's own review rows for the run's message, counted and listed in the same statement as the run. review_actions is readable only under the
+ *  strict resident scope while the run is read under the inbox view, so the resident is switched in a LATERAL step that the review subquery
+ *  depends on: the planner must run it first, so row-level security sees the resident and the rows come out. */
+const REVIEWS_LATERAL = `
+  CROSS JOIN LATERAL (SELECT set_config('app.resident_id', r.resident_id::text, true) AS scoped) sc
+  CROSS JOIN LATERAL (SELECT count(*)::int AS n,
+          COALESCE(json_agg(json_build_object('id', ra.id, 'run_id', ra.run_id, 'action', ra.action, 'edited_text', ra.edited_text, 'created_at', ra.created_at) ORDER BY ra.created_at, ra.id), '[]'::json) AS rows
+        FROM review_actions ra JOIN runs q ON q.id = ra.run_id
+       WHERE q.message_id = r.message_id AND ra.visitor_hash = $2 AND sc.scoped IS NOT NULL) rv`;
+
+const versionToken = (runId: string, x: { status: string; fin: string | null; n: number; rev: number }) => `${runId}.${x.status}.${x.fin ?? "-"}.${x.n}.${x.rev}`;
+const isStale = (status: string, ageS: number) => status === "running" && ageS > STALE_RUN_SECONDS;
+
 /** A cheap version token for conditional GETs: one small query, no run body. It changes when the run's status, its trace or the caller's reviews change. */
 export async function runVersion(runId: string, visitor: string | null): Promise<{ token: string; stale: boolean } | null> {
   return withScope(appUrl(), { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) => {
     const r = await db.query(
       `SELECT r.status, extract(epoch FROM r.finished_at)::text AS fin, extract(epoch FROM (now() - r.created_at)) AS age_s,
-              (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id)::int AS n,
-              (SELECT count(*) FROM review_actions a JOIN runs q ON q.id = a.run_id WHERE q.message_id = r.message_id AND a.visitor_hash = $2)::int AS rev
-         FROM runs r WHERE r.id = $1`, [runId, visitor]);
+              (SELECT count(*) FROM trace_events t WHERE t.run_id = r.id)::int AS n, rv.n AS rev
+         FROM runs r ${REVIEWS_LATERAL} WHERE r.id = $1`, [runId, visitor]);
     const x = r.rows[0] as { status: string; fin: string | null; age_s: number; n: number; rev: number } | undefined;
-    if (!x) return null;
-    return { token: `${runId}.${x.status}.${x.fin ?? "-"}.${x.n}.${x.rev}`, stale: x.status === "running" && x.age_s > STALE_RUN_SECONDS };
+    return x ? { token: versionToken(runId, x), stale: isStale(x.status, x.age_s) } : null;
   });
 }
 
-export async function getRun(runId: string): Promise<{ run: RunView; trace: TraceRow[] } | null> {
+export interface RunSnapshot { run: RunView; trace: TraceRow[]; reviews: ReviewRow[]; version: { token: string; stale: boolean } }
+
+/** The run, its trace, the caller's reviews and the version token, read in one statement and one transaction. */
+export async function getRun(runId: string, visitor: string | null = null): Promise<RunSnapshot | null> {
   const url = appUrl();
   const found = await withScope(url, { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) => {
-    // The run and its trace in one statement: one network round trip instead of two (about 150 ms saved against a remote database).
-    const r = await db.query(`SELECT ${RUN_COLUMNS}, ${TRACE_JSON} AS trace_json ${RUN_FROM} WHERE r.id = $1`, [runId]);
-    if (!r.rows[0]) return null;
-    return { row: r.rows[0], trace: r.rows[0].trace_json as TraceDbRow[] };
+    const r = await db.query(
+      `SELECT ${RUN_COLUMNS}, ${TRACE_JSON} AS trace_json, rv.n AS rev, rv.rows AS review_rows, extract(epoch FROM r.finished_at)::text AS fin, extract(epoch FROM (now() - r.created_at)) AS age_s
+         ${RUN_FROM} ${REVIEWS_LATERAL} WHERE r.id = $1`, [runId, visitor]);
+    return r.rows[0] as (RunRow & { trace_json: TraceDbRow[]; rev: number; review_rows: ReviewRow[]; fin: string | null; age_s: number }) | undefined;
   });
   if (!found) return null;
-  let row = found.row;
+  let row: RunRow = found;
+  let stale = isStale(found.status, found.age_s);
   // An unfinished run past its timeout is marked failed on the next read (the function may have been cut).
-  if (row.status === "running" && Date.now() - new Date(row.created_at).getTime() > STALE_RUN_SECONDS * 1000) {
+  if (stale) {
     await withScope(url, { orgId: DEMO_ORG_ID, residentId: row.resident_id }, (db) =>
       db.query(`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = $1 AND status = 'running'`, [runId]));
     clearInboxCache();
@@ -138,7 +157,9 @@ export async function getRun(runId: string): Promise<{ run: RunView; trace: Trac
   }
   return {
     run: toView(row),
-    trace: found.trace.map((t: TraceDbRow): TraceRow => ({ seq: t.seq, stage: t.stage, model: t.model, tokens_in: t.tokens_in, tokens_out: t.tokens_out, cost_micro_usd: Number(t.cost), latency_ms: t.latency_ms, outcome: t.outcome, payload: redact(t.payload), created_at: new Date(t.created_at).toISOString() })),
+    trace: found.trace_json.map(toTraceRow),
+    reviews: found.review_rows.map(toReviewRow),
+    version: { token: versionToken(runId, { status: found.status, fin: found.fin, n: found.trace_json.length, rev: found.rev }), stale },
   };
 }
 
@@ -152,7 +173,7 @@ export async function pollRun(runId: string, afterSeq: number): Promise<{ status
          FROM runs r WHERE r.id = $1`, [runId, afterSeq]);
     const x = r.rows[0] as { status: string; age_s: number; ev: TraceDbRow[] } | undefined;
     if (!x) return null;
-    return { status: x.status, age_s: x.age_s, events: x.ev.map((t): TraceRow => ({ seq: t.seq, stage: t.stage, model: t.model, tokens_in: t.tokens_in, tokens_out: t.tokens_out, cost_micro_usd: Number(t.cost), latency_ms: t.latency_ms, outcome: t.outcome, payload: redact(t.payload), created_at: new Date(t.created_at).toISOString() })) };
+    return { status: x.status, age_s: x.age_s, events: x.ev.map(toTraceRow) };
   });
 }
 
@@ -162,77 +183,40 @@ export interface RunHandle {
   execute: (() => Promise<void>) | null;
 }
 
-/** Creates the run (or returns the existing one for this idempotency key). Limits are enforced inside the same
- *  transaction as the insert, under a per-visitor advisory lock, so a rejected run leaves no row and no used slot. */
 /** A 'running' row older than this belongs to a dead process (maxDuration is 60 s). */
 const STALE_RUN_S = 120;
 
-/** Seconds until the oldest run in the window leaves it, i.e. when this client may create another. Capped at one day, at least 1. */
-async function waitForRunSlot(db: Queryable, by: "visitor" | "net", key: string, windowS: number): Promise<number> {
-  const sql = by === "visitor"
-    ? `SELECT CEIL(EXTRACT(EPOCH FROM (min(created_at) + make_interval(secs => $2) - now())))::int AS s FROM runs WHERE visitor_hash = $1 AND created_at > now() - make_interval(secs => $2)`
-    : `SELECT CEIL(EXTRACT(EPOCH FROM (min(created_at) + make_interval(secs => $2) - now())))::int AS s FROM runs WHERE net_hash = $1 AND created_at > now() - make_interval(secs => $2)`;
-  const s = Number((await db.query(sql, [key, windowS])).rows[0]?.s ?? windowS);
-  return Math.min(86_400, Math.max(1, s));
+interface CreatedRun { run_id: string; created: boolean; message_id: string; resident_id: string; message_text: string; unit: string; preferred_language: Language }
+
+/** Maps the SQLSTATEs raised by create_run (see migration 0011) to the HTTP errors the routes return. */
+function createRunError(e: unknown): unknown {
+  const { code, detail, message } = e as { code?: string; detail?: string; message?: string };
+  if (code === "P0404") return new HttpError(404, "message not found");
+  if (code === "P0409") return new HttpError(409, "idempotency key already used for a different message");
+  if (code === "P0429") {
+    const wait = Number(detail);
+    return new HttpError(429, message ?? "rate limit reached", { retry_after_s: wait > 0 ? wait : secondsToUtcMidnight() });
+  }
+  return e;
 }
 
+/** Creates the run (or returns the existing one for this idempotency key) in ONE database round trip: create_run checks the limits, takes
+ *  the single-flight slot, inserts and reserves the daily slot in one transaction, so a rejected run leaves no row and no used slot. */
 export async function createRun(a: { messageId: string; idempotencyKey: string; provider: LLMProvider; visitor: string | null; net?: string | null }): Promise<RunHandle> {
   const url = appUrl();
   const asOf = demoAsOf();
-  // The resident comes from the stored message row.
-  const msg = await withScope(url, { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) => {
-    const r = await db.query(`SELECT m.id, m.text, m.resident_id, s.unit, s.preferred_language FROM messages m JOIN residents s ON s.id = m.resident_id WHERE m.id = $1 AND (m.source = 'seeded' OR (m.visitor_hash IS NOT NULL AND m.visitor_hash = $2))`, [a.messageId, a.visitor]);
-    return r.rows[0] as { id: string; text: string; resident_id: string; unit: string; preferred_language: Language } | undefined;
-  });
-  if (!msg) throw new HttpError(404, "message not found");
-  const scope = { orgId: DEMO_ORG_ID, residentId: msg.resident_id };
   const runId = randomUUID();
-
-  // The inbox view is added so the visitor's runs can be counted across residents; inserts still need the strict scope.
-  const inserted = await withScope(url, { ...scope, view: "inbox" }, async (db) => {
-    if (a.visitor) await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`run:${a.visitor}`]);
-    if (a.net) await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`net:${a.net}`]);
-    // Single flight per (message, visitor): the lock serialises concurrent POSTs; the partial unique index is the backstop.
-    await db.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`flight:${msg.id}:${a.visitor ?? ""}`]);
-    // A run whose process died stays 'running'; after STALE_RUN_S it is closed so it cannot block the message forever.
-    await db.query(`UPDATE runs SET status='failed', finished_at=now() WHERE message_id=$1 AND COALESCE(visitor_hash,'')=$2 AND status='running' AND created_at < now() - ($3 || ' seconds')::interval`, [msg.id, a.visitor ?? "", String(STALE_RUN_S)]);
-    // A key already used is answered before the single-flight join: a reused key for a different message must be a 409 even while that
-    // other message has a run in flight (row-level security hides other residents' rows, so they fall through to the insert below).
-    const used = await db.query(`SELECT id, message_id FROM runs WHERE idempotency_key = $1`, [a.idempotencyKey]);
-    if (used.rowCount === 1) return used.rows[0] as { id: string; message_id: string };
-    const same = await db.query(`SELECT id FROM runs WHERE message_id=$1 AND COALESCE(visitor_hash,'')=$2 AND status='running' AND idempotency_key <> $3 LIMIT 1`, [msg.id, a.visitor ?? "", a.idempotencyKey]);
-    if (same.rowCount === 1) return { id: same.rows[0].id as string, message_id: msg.id };
-    const r = await db.query(
-      `INSERT INTO runs (id, organization_id, resident_id, message_id, prompt_version, mode, status, idempotency_key, visitor_hash, net_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,'running',$7,$8,$9) ON CONFLICT (organization_id, idempotency_key) DO NOTHING RETURNING id`,
-      [runId, DEMO_ORG_ID, msg.resident_id, msg.id, (await import("@/core/provider")).PROMPT_VERSION, a.provider.label, a.idempotencyKey, a.visitor, a.net ?? null]);
-    if (r.rowCount === 1) {
-      if (a.visitor) {
-        const n = Number((await db.query(`SELECT count(*)::int AS n FROM runs WHERE visitor_hash = $1 AND created_at > now() - interval '60 minutes'`, [a.visitor])).rows[0]!.n);
-        if (n > maxRunsPerHour()) throw new HttpError(429, "rate limit reached for this demo", { retry_after_s: await waitForRunSlot(db, "visitor", a.visitor, 3600) });
-        // A per-visitor daily ceiling stops one noisy visitor from using the demo-wide daily run cap for everyone.
-        const d = Number((await db.query(`SELECT count(*)::int AS n FROM runs WHERE visitor_hash = $1 AND created_at > now() - interval '24 hours'`, [a.visitor])).rows[0]!.n);
-        if (d > maxRunsPerVisitorPerDay()) throw new HttpError(429, "daily limit reached for this visitor; try again tomorrow", { retry_after_s: await waitForRunSlot(db, "visitor", a.visitor, 86_400) });
-      }
-      if (a.net) {
-        // Per-network ceilings do not depend on the cookie, so discarding it buys nothing.
-        const h = Number((await db.query(`SELECT count(*)::int AS n FROM runs WHERE net_hash = $1 AND created_at > now() - interval '60 minutes'`, [a.net])).rows[0]!.n);
-        if (h > maxRunsPerIpPerHour()) throw new HttpError(429, "rate limit reached for this network; try again later", { retry_after_s: await waitForRunSlot(db, "net", a.net, 3600) });
-        const d = Number((await db.query(`SELECT count(*)::int AS n FROM runs WHERE net_hash = $1 AND created_at > now() - interval '24 hours'`, [a.net])).rows[0]!.n);
-        if (d > maxRunsPerIpPerDay()) throw new HttpError(429, "daily limit reached for this network; try again tomorrow", { retry_after_s: await waitForRunSlot(db, "net", a.net, 86_400) });
-      }
-      if (!(await reserveRunSlot(db, DEMO_ORG_ID, budgetDay(), dailyBudgetMicroUsd(), maxRunsPerDay()))) throw new HttpError(429, "the demo's daily run limit is reached; try again tomorrow (UTC)", { retry_after_s: secondsToUtcMidnight() });
-      return null;
-    }
-    const ex = await db.query(`SELECT id, message_id FROM runs WHERE idempotency_key = $1`, [a.idempotencyKey]);
-    // Row-level security hides another resident's run: a key collision with one is reported as a conflict, revealing nothing about it.
-    return (ex.rows[0] as { id: string; message_id: string } | undefined) ?? { id: "", message_id: "" };
-  });
-  if (inserted) {
-    if (inserted.message_id !== msg.id) throw new HttpError(409, "idempotency key already used for a different message");
-    return { runId: inserted.id, created: false, execute: null };
-  }
+  let row: CreatedRun;
+  try {
+    row = (await queryOnce<CreatedRun>(url,
+      `SELECT * FROM create_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      [DEMO_ORG_ID, a.messageId, runId, a.idempotencyKey, a.visitor, a.net ?? null, (await import("@/core/provider")).PROMPT_VERSION, a.provider.label, budgetDay(),
+       dailyBudgetMicroUsd(), maxRunsPerDay(), maxRunsPerHour(), maxRunsPerVisitorPerDay(), maxRunsPerIpPerHour(), maxRunsPerIpPerDay(), STALE_RUN_S])).rows[0]!;
+  } catch (e) { throw createRunError(e); }
+  if (!row.created) return { runId: row.run_id, created: false, execute: null };
   clearInboxCache();
+  const msg = { id: row.message_id, text: row.message_text, resident_id: row.resident_id, unit: row.unit, preferred_language: row.preferred_language };
+  const scope = { orgId: DEMO_ORG_ID, residentId: row.resident_id };
   return { runId, created: true, execute: () => executeRun({ runId, msg, scope, asOf, provider: a.provider, visitor: a.visitor }) };
 }
 
@@ -241,19 +225,12 @@ async function executeRun(c: { runId: string; msg: { id: string; text: string; r
   const { runId, msg, scope, asOf } = c;
   let seq = 0;
   const stages: Record<string, number> = {}; let tin = 0, tout = 0, cost = 0;
+  // Events are written in order, and those that arrive while a write is in flight go out together in one statement, so a stage that
+  // finishes quickly costs no extra round trip while a live viewer still sees each event within one write of it happening.
+  const trace = createTraceWriter((batch) => queryOnce(url, WRITE_TRACE, [scope.orgId, scope.residentId, runId, JSON.stringify(batch)]).then(() => undefined));
   const emit = async (e: TraceEvent) => {
     stages[e.stage] = Math.round((stages[e.stage] ?? 0) + (e.latency_ms ?? 0)); tin += e.tokens_in ?? 0; tout += e.tokens_out ?? 0; cost += e.cost_micro_usd ?? 0;
-    // One statement and one round trip: the scope is set in a CTE that the INSERT reads from, so row security sees it.
-    // Saved before it is emitted anywhere else.
-    const client = await connectClient(url);
-    let broken = false;
-    try {
-      await client.query(
-        `WITH s AS (SELECT set_config('app.org_id', $1, true), set_config('app.resident_id', $2, true), set_config('app.view', '', true))
-         INSERT INTO trace_events (id, organization_id, resident_id, run_id, seq, stage, model, tokens_in, tokens_out, cost_micro_usd, latency_ms, outcome, payload)
-         SELECT $3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15 FROM s`,
-        [scope.orgId, scope.residentId, randomUUID(), DEMO_ORG_ID, msg.resident_id, runId, ++seq, e.stage, e.model ?? null, e.tokens_in ?? 0, e.tokens_out ?? 0, e.cost_micro_usd ?? 0, Math.round(e.latency_ms ?? 0), e.outcome, JSON.stringify(e.payload ?? {})]);
-    } catch (err) { broken = true; throw err; } finally { client.release(broken); }
+    trace.add({ seq: ++seq, stage: e.stage, model: e.model ?? null, tokens_in: e.tokens_in ?? 0, tokens_out: e.tokens_out ?? 0, cost_micro_usd: e.cost_micro_usd ?? 0, latency_ms: Math.round(e.latency_ms ?? 0), outcome: e.outcome, payload: e.payload ?? {} });
   };
 
   let out: PipelineOutput | null = null;
@@ -262,13 +239,14 @@ async function executeRun(c: { runId: string; msg: { id: string; text: string; r
       { provider: c.provider, store: makeScopedStore(url, scope), budget: dbBudget(url, DEMO_ORG_ID, budgetDay(), dailyBudgetMicroUsd()), emit, now: () => performance.now() },
       { message: msg.text, residentId: msg.resident_id, ownUnit: msg.unit, preferredLanguage: msg.preferred_language, asOf });
     const o = out;
-    await withScope(url, scope, (db) => db.query(
-      `UPDATE runs SET mode=$2, intent=$3, urgency=$4, language=$5, route=$6, route_reasons=$7, segments=$8, facts=$9, verification=$10, flags=$11, status='completed', finished_at=now() WHERE id=$1`,
-      [runId, o.mode, o.intent, o.urgency, o.language, o.route, JSON.stringify(o.reasons), JSON.stringify(o.rendered), JSON.stringify(o.bundle.facts), JSON.stringify(o.verification), JSON.stringify(o.flags)]));
+    await trace.drain();
+    await queryOnce(url, `SELECT finish_run($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [scope.orgId, scope.residentId, runId, o.mode, o.intent, o.urgency, o.language, o.route, JSON.stringify(o.reasons), JSON.stringify(o.rendered), JSON.stringify(o.bundle.facts), JSON.stringify(o.verification), JSON.stringify(o.flags)]);
     clearInboxCache();
     logRun({ run_id: runId, route: o.route, outcome: "completed", mode: o.mode, stage_latency_ms: stages, tokens_in: tin, tokens_out: tout, cost_micro_usd: cost, visitor: visitorPrefix(c.visitor) });
   } catch (e) {
     logRun({ run_id: runId, route: null, outcome: "failed", mode: null, stage_latency_ms: stages, tokens_in: tin, tokens_out: tout, cost_micro_usd: cost, visitor: visitorPrefix(c.visitor), error: e instanceof Error ? e.name : "error" });
+    await trace.drain().catch(() => {});
     await withScope(url, scope, (db) => db.query(`UPDATE runs SET status='failed', finished_at=now() WHERE id=$1`, [runId])).catch(() => {});
     clearInboxCache();
     throw e;

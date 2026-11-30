@@ -13,9 +13,9 @@ Everything here was measured in this build environment: **2 vCPUs shared by the 
 | selection to draft shown | 108 ms | **86 to 103 ms** | ≤ 250 |
 | search keystroke to paint | 22 ms | **25 ms** | ≤ 50 |
 
-Rendering changes in this round: inbox rows and the evidence rail are `memo`ised; the search input stays instant while filtering uses `useDeferredValue`; off-screen inbox rows use `content-visibility: auto`; the only transition left is opacity (`.t`), and animations are opacity or transform. The first version of `content-visibility` used a 64 px placeholder and **raised CLS to 0.011** (rows measure 64 to 129 px, median 88); with `contain-intrinsic-size: auto 88px` CLS is back to 0.003. Without the rule CLS was 0.002, so the rule costs 0.001 and saves layout work for off-screen rows; with 19 rows the saving is not visible in these numbers.
+Rendering changes: inbox rows and the evidence rail are `memo`ised; the search input stays instant while filtering uses `useDeferredValue`; off-screen inbox rows use `content-visibility: auto`; the only transition left is opacity (`.t`), and animations are opacity or transform. The first version of `content-visibility` used a 64 px placeholder and **raised CLS to 0.011** (rows measure 64 to 129 px, median 88); with `contain-intrinsic-size: auto 88px` CLS is back to 0.003. Without the rule CLS was 0.002, so the rule costs 0.001 and saves layout work for off-screen rows; with 19 rows the saving is not visible in these numbers.
 
-Bundle: no further route-splitting was done this round. The command palette, trace table, detail view, audit export and batch runner already load on demand; the remaining first-load JS is the framework, the inbox and the shell. No extra split was found that would cut first-paint code without moving the selection-to-draft time past its budget.
+Bundle: no further route-splitting is done. The command palette, trace table, detail view, audit export and batch runner already load on demand; the remaining first-load JS is the framework, the inbox and the shell. No extra split was found that would cut first-paint code without moving the selection-to-draft time past its budget.
 
 ## Load (`npm run load -- 50`, 50 simultaneous visitors with distinct addresses)
 
@@ -31,7 +31,7 @@ Production build, live mode against an unreachable provider (so create-run exerc
 
 **0 responses with status 5xx, 0 client errors, 0 rate-limit rejections** (250 responses: 200 x150, 202 x50, 304 x50). Pool wait on the server: p50 0 ms, p95 13 ms, max 54 ms, pool size 3. RSS 176 to 203 MB.
 
-The latency budgets are **not met**, and this round did not change that. One visitor alone gets each of these in about 5 ms, and the pool is no longer the wait (13 ms p95), so the time is 50 requests queueing for one Node thread on two shared CPUs: about 6 ms of CPU per request, serial. A budget of 120 ms p95 at 50-way concurrency needs about 2 ms per request or more than one process. I did not find a cheaper request that preserves the response bodies and the ETag, and I did not add a response cache because it would change what a visitor sees after their own action. On a host with spare cores and two or more instances the same code should do much better; that is **not verified** here.
+The latency budgets are **not met**, and nothing in the code changes that. One visitor alone gets each of these in about 5 ms, and the pool is no longer the wait (13 ms p95), so the time is 50 requests queueing for one Node thread on two shared CPUs: about 6 ms of CPU per request, serial. A budget of 120 ms p95 at 50-way concurrency needs about 2 ms per request or more than one process. I did not find a cheaper request that preserves the response bodies and the ETag, and I did not add a response cache because it would change what a visitor sees after their own action. On a host with spare cores and two or more instances the same code should do much better; that is **not verified** here.
 
 ## EXPLAIN (`npm run explain`, role and row-level scope as the app uses)
 
@@ -243,3 +243,92 @@ These runs were slower than earlier ones on the same machine (an earlier run met
 ### Round trips to a remote database
 
 Counted as client-to-server packets per request, with a cold connection excluded: inbox 3, 304 revalidation 3, stored run 12, run creation 36. Skipping the COMMIT wait for read-only scopes and reading a run with its trace in one statement removed one trip each from the inbox, 304 and stored-run paths. With a database 20 ms away, run creation is the request most worth reducing next.
+
+
+## Database round trips (`npm run roundtrips`)
+
+One round trip is one query sent to the server on a warm connection; with the database 20 ms away each costs about 20 ms. Counted with the mock model, one visitor, the application role.
+
+| operation | before | after |
+|---|---|---|
+| create run (`POST /api/runs`, before the pipeline) | 14 | 1 |
+| pipeline and persistence (after the response) | 29 | 20 |
+| inbox, uncached | 3 | 3 |
+| 304 revalidation | 3 | 3 |
+| stored run, unconditional | 12 | 3 |
+| live stream poll, per open stream per tick | 3 | 3 |
+
+Run creation is one SQL function (`create_run`): scope, message lookup, advisory locks, stale-run close, idempotency lookup, single flight, insert, four limit counts and the daily slot all run inside one statement, so the limits are still enforced in the transaction that inserts and a refused run leaves no row and no used slot. The daily budget (`reserve_budget`, `settle_budget`) and run completion (`finish_run`) are single statements too. Trace events are written by a group-commit writer: an idle event is written at once, events that arrive during a write go out together in the next one, and a live viewer sees each within one write of it happening. The three evidence reads of the pipeline still use three parallel transactions; folding them into one would cut round trips but lengthen the critical path.
+
+The stored run is read in one statement. Its review rows are readable only under the resident scope while the run is read under the inbox view, so the resident is switched in a LATERAL step that the review subquery depends on, which forces the order.
+
+## Hot queries at volume (`npm run explain`, 50,019 messages and 20,005 runs, application role and scope)
+
+Every hot query uses an index, and each executes in under 0.1 ms except the inbox. Before migration 0012 the inbox read all of an organisation's messages and discarded most (Bitmap Index Scan returning 7,146 rows for each of 7 residents), 12 to 15 ms of database time. With `messages_seeded_idx` and `messages_visitor_idx` it is a BitmapOr over the 19 rows returned, 0.2 to 0.3 ms. The run lookup, trace read, stream poll, single-flight check, review list and per-visitor counts were already index scans.
+
+Pool sizing: each instance holds at most `DB_POOL_MAX` (default 10) connections and releases idle ones after 10 s. Keep instances x `DB_POOL_MAX` below the server's `max_connections` less what other clients use; behind a pooled endpoint the pooler multiplexes, so the limit is the pooler's client allowance.
+
+## Load, before and after (`npm run load -- N`, production build, replay provider, 2 shared cores, same host and settings for both)
+
+Cells are p50 / p95 / p99 in ms. The load generator, the server and Postgres share two cores, so absolute figures at 25 and 50 visitors are bounded by CPU, not by the database: pool wait p95 stays at or below 8 ms at every level, and there were no 5xx responses and no 429s in any run. Budgets were not changed; the budgets were set for four or more cores and a miss here is reported with that host.
+
+**1 visitor.** RSS after: 142 MB before, 148 MB after. Pool wait p95: 6 ms before, 8 ms after. 5xx 0 / 0, 429 rate 0.0% / 0.0%.
+
+| operation | before | after |
+|---|---|---|
+| inbox | 5/5/5 | 7/7/7 |
+| stored run | 17/17/17 | 13/13/13 |
+| 304 | 10/10/10 | 8/8/8 |
+| create run | 38/38/38 | 38/38/38 |
+| SSE first event | 31/31/31 | 32/32/32 |
+| SSE until done | 285/285/285 | 293/293/293 |
+
+**5 visitors.** RSS after: 153 MB before, 157 MB after. Pool wait p95: 7 ms before, 6 ms after. 5xx 0 / 0, 429 rate 0.0% / 0.0%.
+
+| operation | before | after |
+|---|---|---|
+| inbox | 46/88/88 | 34/52/52 |
+| stored run | 75/89/89 | 18/28/28 |
+| 304 | 40/41/41 | 25/45/45 |
+| create run | 73/74/74 | 43/48/48 |
+| SSE first event | 53/60/60 | 50/60/60 |
+| SSE until done | 302/310/310 | 305/316/316 |
+
+**10 visitors.** RSS after: 158 MB before, 162 MB after. Pool wait p95: 4 ms before, 6 ms after. 5xx 0 / 0, 429 rate 0.0% / 0.0%.
+
+| operation | before | after |
+|---|---|---|
+| inbox | 77/113/113 | 80/126/126 |
+| stored run | 80/95/95 | 35/51/51 |
+| 304 | 22/59/59 | 48/71/71 |
+| create run | 108/177/177 | 49/69/69 |
+| SSE first event | 40/54/54 | 80/95/95 |
+| SSE until done | 293/304/304 | 325/332/332 |
+
+**25 visitors.** RSS after: 174 MB before, 172 MB after. Pool wait p95: 5 ms before, 5 ms after. 5xx 0 / 0, 429 rate 0.0% / 0.0%.
+
+| operation | before | after |
+|---|---|---|
+| inbox | 122/195/195 | 161/469/479 |
+| stored run | 185/249/249 | 87/270/280 |
+| 304 | 101/134/135 | 76/106/115 |
+| create run | 190/220/231 | 74/119/121 |
+| SSE first event | 111/156/158 | 139/194/201 |
+| SSE until done | 435/470/482 | 384/492/517 |
+
+**50 visitors.** RSS after: 192 MB before, 189 MB after. Pool wait p95: 5 ms before, 4 ms after. 5xx 0 / 0, 429 rate 0.0% / 0.0%.
+
+| operation | before | after |
+|---|---|---|
+| inbox | 211/351/360 | 227/319/322 |
+| stored run | 299/462/500 | 175/211/222 |
+| 304 | 179/221/222 | 197/229/233 |
+| create run | 337/441/451 | 214/234/248 |
+| SSE first event | 328/393/403 | 288/353/365 |
+| SSE until done | 679/754/761 | 544/607/632 |
+
+Each level is one run on a shared two-core host, so differences of a few milliseconds at 1 to 10 visitors, and the inbox and 304 rows at every level, are within run-to-run variation and are not claimed as changes. The measured gains are in stored run (p95 89 to 28 ms at 5 visitors, 462 to 211 ms at 50) and create run (p95 441 to 234 ms at 50), which match the round-trip reductions above. Budget misses at 25 and 50 visitors (stored run, 304, create, SSE first event) occur with the load generator, server and Postgres on two cores, where the budgets assume four or more; the same operations missed the same budgets before the change at 25 and 50 visitors, with the same host. They have not been re-measured on a host with four or more cores.
+
+## Server CPU per request
+
+Server process CPU time (user plus system, from `/proc`) across `npm run load -- 25` (125 requests, three runs each, same host and settings): 0.76, 0.76 and 0.83 s before; 0.60, 0.73 and 0.78 s after, that is 6.1 to 6.6 ms and 4.8 to 6.2 ms per request. The ranges overlap, so no CPU gain is claimed; the change removes database waits, not CPU work.

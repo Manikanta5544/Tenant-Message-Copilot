@@ -3,7 +3,6 @@ import { noteEvent } from "@/core/counters";
 import { getEnv } from "@/core/env";
 import { clientKey, fail } from "@/app/server/http";
 import { caps, runEventStream } from "@/app/server/sse";
-import { listReviews } from "@/db/review";
 import { HttpError, getRun, pollRun, visitorHash } from "@/db/runs";
 
 export const runtime = "nodejs";
@@ -28,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const visitor = visitorHash(ip);
     const stream = runEventStream({
       poll: (n) => pollRun(id, n),
-      final: async () => { const r = await getRun(id); return r ? { ...r, reviews: await listReviews(id, visitor) } : null; },
+      final: async () => { const r = await getRun(id, visitor); return r ? { run: r.run, trace: r.trace, reviews: r.reviews } : null; },
       signal: req.signal, afterSeq,
     });
     // Release the slot when the stream ends for any reason.

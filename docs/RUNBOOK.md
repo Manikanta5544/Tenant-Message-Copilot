@@ -28,6 +28,10 @@ All variables are declared and validated in `core/env.ts`; a bad value fails rea
 - `GET /api/ready`: readiness (configuration, database, migrations, role). 503 means do not route traffic; the body says why.
 - `npm run doctor`: the full pre-flight, including billed one-token model round trips.
 
+## Deploying a schema change
+
+Run `npm run migrate` against the direct owner URL before the new application version takes traffic: migrations 0011 (run functions) and 0012 (message indexes) are required by the code that calls them, and `/api/ready` reports `migrations` as failing until they are applied. During a rolling deploy the older version keeps working against the newer schema, because the advisory-lock keys and the ETag token format are unchanged.
+
 ## Rotate keys
 - **Model key:** create a new key at the provider, set `LLM_API_KEY` in Vercel, redeploy, run `npm run doctor`, then revoke the old key.
 - **App role password:** `ALTER ROLE copilot_app PASSWORD '...'` as owner, update `DATABASE_URL_APP`, redeploy.

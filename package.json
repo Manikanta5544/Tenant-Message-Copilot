@@ -35,7 +35,8 @@
     "explain": "node scripts/check-node.mjs && tsx --env-file-if-exists=.env scripts/explain.ts",
     "load": "node scripts/load.mjs",
     "perf": "node scripts/perf.mjs",
-    "start:cluster": "node scripts/start-cluster.mjs"
+    "start:cluster": "node scripts/start-cluster.mjs",
+    "roundtrips": "node scripts/check-node.mjs && tsx --env-file-if-exists=.env scripts/roundtrips.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

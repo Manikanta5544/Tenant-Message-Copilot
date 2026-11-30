@@ -102,7 +102,7 @@ Measured so far (mock only, tests the application, not model quality): tier 1, 2
 - Live updates use Server-Sent Events (`GET /api/runs/:id/events`) with an automatic polling fallback. Caps: `SSE_MAX_PER_IP`, `SSE_MAX_GLOBAL`.
 - Model calls are limited per instance (`LLM_MAX_CONCURRENCY`, `LLM_QUEUE_WAIT_MS`); beyond that the draft falls back visibly as "busy".
 - `/system` shows runs, latency by stage, retry rate, provider headroom, budget and limits.
-- `npm run load -- 50` (set `TRUST_PROXY=1` on the server and a high `DEMO_DAILY_BUDGET_USD`), `npm run perf`, `npm run explain`. Results and caveats: docs/PERF.md.
+- `npm run load -- 50` (set `TRUST_PROXY=1` on the server and a high `DEMO_DAILY_BUDGET_USD`), `npm run perf`, `npm run explain`, `npm run roundtrips` (database round trips per operation). Results and caveats: docs/PERF.md.
 - Ctrl/Cmd+K opens the command palette. If the page ever looks unstyled: `npm run clean`, restart, and open `/setup/layout` (development).
 
 ## Verified vs not verified

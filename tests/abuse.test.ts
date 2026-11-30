@@ -3,8 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { budgetDay } from "../core/config";
 import { MockProvider } from "../core/providers/mock";
-import { reserveRunSlot } from "../db/budget";
-import { closeAllPools, withScope } from "../db/client";
+import { closeAllPools, queryOnce } from "../db/client";
 import { ORG_A, RES, uid } from "../db/ids";
 import { createMessage, createRun, visitorHash } from "../db/runs";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
@@ -30,21 +29,27 @@ describe("budget day", () => {
 describe.skipIf(!HAS_DB)("abuse limits (database)", () => {
   afterAll(closeAllPools);
 
+  // create_run takes the day and the cap as arguments, so these tests use far-future days that no other test touches.
+  const callCreateRun = (day: string, maxRuns: number, n: number) => queryOnce(APP_URL!,
+    `SELECT * FROM create_run($1, $2, $3, $4, $5, NULL, 'p', 'mock', $6, 1000000, $7, 1000, 1000, 1000, 1000, 120)`,
+    [ORG_A, msg(1 + (n % 3)), randomUUID(), randomUUID(), `cap-test-${day}-${n}`, day, maxRuns]);
+
   it("keeps a separate budget row per real date", async () => {
-    const slot = (day: string) => withScope(APP_URL!, { orgId: ORG_A }, (db) => reserveRunSlot(db, ORG_A, day, 1_000_000, 5));
-    expect(await slot("2031-01-01")).toBe(true);
-    expect(await slot("2031-01-02")).toBe(true);
+    await callCreateRun("2031-01-01", 5, 1);
+    await callCreateRun("2031-01-02", 5, 2);
     const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
     const r = await c.query("SELECT day::text, runs_used FROM budget_days WHERE day IN ('2031-01-01','2031-01-02') ORDER BY day"); await c.end();
     expect(r.rows.map((x) => x.runs_used)).toEqual([1, 1]);
   });
 
-  it("the daily run cap denies run N+1 atomically under 20 concurrent requests", async () => {
+  it("the daily run cap denies run N+1 atomically under 20 concurrent requests and leaves no row for the refused ones", async () => {
     const day = "2031-02-01";
-    const results = await Promise.all(Array.from({ length: 20 }, () => withScope(APP_URL!, { orgId: ORG_A }, (db) => reserveRunSlot(db, ORG_A, day, 1_000_000, 7))));
-    expect(results.filter(Boolean).length).toBe(7);
+    const results = await Promise.allSettled(Array.from({ length: 20 }, (_, n) => callCreateRun(day, 7, n)));
+    expect(results.filter((r) => r.status === "fulfilled").length).toBe(7);
+    expect(results.filter((r) => r.status === "rejected" && (r.reason as { code?: string }).code === "P0429").length).toBe(13);
     const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
-    expect((await c.query("SELECT runs_used FROM budget_days WHERE day = $1", [day])).rows[0].runs_used).toBe(7); await c.end();
+    expect((await c.query("SELECT runs_used FROM budget_days WHERE day = $1", [day])).rows[0].runs_used).toBe(7);
+    expect((await c.query("SELECT count(*)::int AS n FROM runs WHERE visitor_hash LIKE $1", [`cap-test-${day}-%`])).rows[0].n).toBe(7); await c.end();
   });
 
   it("the per-visitor hourly run limit holds even when many requests arrive at once, and a rejected run leaves no row", async () => {

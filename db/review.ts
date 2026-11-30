@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { checkEditedText } from "@/core/review";
 import { appUrl, withScope } from "./client";
 import { DEMO_ORG_ID } from "./ids";
-import { HttpError } from "./runs";
+import { HttpError, toReviewRow } from "./runs";
 
 export type ReviewActionKind = "approved" | "edited" | "regenerated";
 export interface ReviewRow { id: string; run_id: string; action: ReviewActionKind; edited_text: string | null; created_at: string }
@@ -40,16 +40,14 @@ export async function recordReview(a: { runId: string; visitor: string; action: 
     if (ins.rowCount === 1) {
       const n = Number((await db.query(`SELECT count(*)::int AS n FROM review_actions WHERE visitor_hash = $1 AND created_at > now() - interval '60 minutes'`, [a.visitor])).rows[0]!.n);
       if (n > MAX_REVIEWS_PER_HOUR) throw new HttpError(429, "review limit reached for this demo", { retry_after_s: 600 });
-      return { review: toRow(ins.rows[0]!), created: true };
+      return { review: toReviewRow(ins.rows[0]!), created: true };
     }
     const ex = await db.query<ReviewRow & { visitor_hash: string }>(`SELECT id, run_id, action, edited_text, created_at, visitor_hash FROM review_actions WHERE idempotency_key = $1`, [a.idempotencyKey]);
     const e = ex.rows[0];
     if (!e || e.run_id !== a.runId || e.visitor_hash !== a.visitor) throw new HttpError(409, "idempotency key already used for a different review");
-    return { review: toRow(e), created: false };
+    return { review: toReviewRow(e), created: false };
   });
 }
-
-const toRow = (r: ReviewRow): ReviewRow => ({ id: r.id, run_id: r.run_id, action: r.action, edited_text: r.edited_text, created_at: new Date(r.created_at).toISOString() });
 
 /** This visitor's recorded decisions for the run's message (all of its runs), oldest first. */
 export async function listReviews(runId: string, visitor: string): Promise<ReviewRow[]> {
@@ -64,6 +62,6 @@ export async function listReviews(runId: string, visitor: string): Promise<Revie
         `SELECT ra.id, ra.run_id, ra.action, ra.edited_text, ra.created_at FROM review_actions ra
            JOIN runs r ON r.id = ra.run_id
           WHERE r.message_id = (SELECT message_id FROM runs WHERE id = $1) AND ra.visitor_hash = $2
-          ORDER BY ra.created_at, ra.id`, [runId, visitor])).rows.map(toRow));
+          ORDER BY ra.created_at, ra.id`, [runId, visitor])).rows.map(toReviewRow));
   });
 }

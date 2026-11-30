@@ -19,7 +19,7 @@ export type Scope = {
   view?: "inbox" | null;
 };
 
-type PoolLike = { connect(): Promise<ClientLike>; end(): Promise<void> };
+type PoolLike = { connect(): Promise<ClientLike>; end(): Promise<void>; totalCount: number; idleCount: number; waitingCount: number };
 type ClientLike = Queryable & { release(err?: boolean | Error): void };
 
 /** Small on purpose: a serverless or pooled Postgres has few connections to give, and every query here is a short indexed lookup (see docs/PERF.md).
@@ -62,7 +62,7 @@ export function getPool(url: string): Promise<PoolLike> {
 }
 
 /** Connects a client; a connection or login failure becomes DbUnavailableError (classified, host and port only, no credentials). */
-export async function connectClient(url: string): Promise<ClientLike> {
+async function connectClient(url: string): Promise<ClientLike> {
   const t0 = performance.now();
   try { const c = await (await getPool(url)).connect(); waits.push(performance.now() - t0); if (waits.length > 500) waits.shift(); return c; }
   catch (e) {
@@ -70,6 +70,13 @@ export async function connectClient(url: string): Promise<ClientLike> {
     if (mapped instanceof DbUnavailableError) console.error(JSON.stringify({ level: "error", msg: "database connection failed", kind: mapped.kind, host: mapped.host, port: mapped.port }));
     throw mapped;
   }
+}
+
+/** Connections held, idle and queued for a connection right now, summed over this instance's pools (one per connection string). */
+export async function poolOccupancy() {
+  let total = 0, idle = 0, waiting = 0;
+  for (const p of pools.values()) { const x = await p; total += x.totalCount; idle += x.idleCount; waiting += x.waitingCount; }
+  return { total, idle, waiting };
 }
 
 export async function closeAllPools() {
@@ -108,6 +115,17 @@ export const resetSchemaGuards = () => guards.clear();
 export function sqlLiteral(v: string): string {
   if (/[\\\0]/.test(v)) throw new Error("scope value contains a character that cannot be quoted safely");
   return `'${v.replace(/'/g, "''")}'`;
+}
+
+/** One statement in one round trip, without a transaction block: for the database functions that set their own scope (migration 0011).
+ *  A server-side error leaves the connection usable; anything else (a dropped socket) destroys it instead of returning it to the pool. */
+export async function queryOnce<R extends pg.QueryResultRow = any>(url: string, text: string, params: unknown[]): Promise<{ rows: R[]; rowCount: number | null }> {
+  await ensureSchema(url);
+  const client = await connectClient(url);
+  let broken = false;
+  try { return await client.query<R>(text, params); }
+  catch (e) { broken = !/^[0-9A-Z]{5}$/.test((e as { code?: string }).code ?? ""); throw e; }
+  finally { client.release(broken); }
 }
 
 /** The organisation-wide inbox view (no resident) is read-only by row level security: every write policy needs a resident scope. */

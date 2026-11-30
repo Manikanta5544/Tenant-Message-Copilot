@@ -10,4 +10,6 @@ export const MIGRATIONS = [
   "0008_visitor_run_selection.sql",
   "0009_single_flight.sql",
   "0010_run_net_hash.sql",
+  "0011_run_functions.sql",
+  "0012_message_indexes.sql",
 ] as const;
