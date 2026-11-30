@@ -67,6 +67,8 @@ const schema = z.object({
   REPO_URL: z.preprocess(blank, z.url().optional()),
   VISITOR_SALT: str(),
   DATABASE_URL_APP: str(),
+  /** Direct (non-pooled) URL of the same restricted role, used only to hold LISTEN for live updates. Unset: DATABASE_URL_APP is used. */
+  DATABASE_URL_LISTEN: str(),
   DATABASE_URL_OWNER: str(),
   APP_ROLE_PASSWORD: str(),
 });

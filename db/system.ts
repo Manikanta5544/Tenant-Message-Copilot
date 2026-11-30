@@ -5,6 +5,7 @@ import { getEnv } from "@/core/env";
 import { llmLimiter, rateHeadroom } from "@/core/limiter";
 import { caps } from "@/app/server/sse";
 import { budgetState } from "./budget";
+import { liveHub } from "./live";
 import { poolMax, poolOccupancy, appUrl, poolWaitStats, withScope } from "./client";
 import { DEMO_ORG_ID } from "./ids";
 
@@ -19,6 +20,7 @@ export interface SystemStats {
   budget: { day: string; cap_micro_usd: number; used_micro_usd: number; remaining_micro_usd: number; runs_used: number; runs_cap: number };
   pool: { max: number; open: number; idle: number; waiting: number; wait_p50_ms: number; wait_p95_ms: number; wait_max_ms: number };
   limits: { rate_limited_1h: number; stream_cap_1h: number; streams_open: number };
+  change_feed: { state: string; subscribers: number; reconnects: number; last_notify_s_ago: number | null };
 }
 const MODEL_STAGES = ["triage", "adjudicate", "draft", "semantic_check"];
 const r1 = (n: unknown) => (n === null || n === undefined ? null : Math.round(Number(n)));
@@ -55,6 +57,7 @@ export async function systemStats(): Promise<SystemStats> {
     budget: { day: budgetDay(), cap_micro_usd: dailyBudgetMicroUsd(), used_micro_usd: b.reserved + b.spent, remaining_micro_usd: b.remaining, runs_used: b.runs_used, runs_cap: maxRunsPerDay() },
     pool: (() => { const w = poolWaitStats(); return { max: poolMax(), open: occ.total, idle: occ.idle, waiting: occ.waiting, wait_p50_ms: Math.round(w.p50_ms), wait_p95_ms: Math.round(w.p95_ms), wait_max_ms: Math.round(w.max_ms) }; })(),
     limits: { rate_limited_1h: countEvents("rate_limited", 3_600_000), stream_cap_1h: countEvents("stream_cap", 3_600_000), streams_open: caps.open },
+    change_feed: liveHub.health(),
   };
 }
 

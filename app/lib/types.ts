@@ -1,6 +1,9 @@
 // Client-side shapes of the API responses (type-only imports: no server code reaches the browser).
 export type { InboxRow, RunView, TraceRow } from "@/db/runs";
-export type { ReviewRow } from "@/db/review";
+export type { ReviewRow, ReviewActionKind } from "@/db/review";
+import type { ReviewActionKind } from "@/db/review";
+/** A decision about a draft. Regenerating is not one: it asks for a new draft. */
+export type DecisionKind = Exclude<ReviewActionKind, "regenerated">;
 export type Route = "draft_ready" | "needs_review" | "escalate_only";
 export interface Seg { type: "text" | "fact" | "quote"; text: string; refId?: string; kind?: string; cite?: string }
 export interface LayerView { layer: number; name: string; ok: boolean; effect: string; issues: string[]; skipped?: boolean; critical?: boolean }

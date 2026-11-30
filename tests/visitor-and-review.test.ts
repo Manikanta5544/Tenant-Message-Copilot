@@ -122,6 +122,20 @@ describe.skipIf(!HAS_DB)("D4 review actions", () => {
     const ok = await recordReview({ runId, visitor: V, action: "edited", editedText: "Thanks, a manager will follow up.", idempotencyKey: randomUUID() });
     expect(ok.review.edited_text).toBe("Thanks, a manager will follow up.");
   });
+  it("a discard and an escalation are recorded without text, idempotently, and appear in this visitor's history only", async () => {
+    const runId = await completed(); const k1 = randomUUID();
+    const d = await recordReview({ runId, visitor: V, action: "discarded", idempotencyKey: k1 });
+    const again = await recordReview({ runId, visitor: V, action: "discarded", idempotencyKey: k1 });
+    const e = await recordReview({ runId, visitor: V, action: "escalated", idempotencyKey: randomUUID() });
+    expect(d.review.edited_text).toBeNull(); expect(again.created).toBe(false); expect(e.created).toBe(true);
+    expect((await listReviews(runId, V)).filter((r) => r.run_id === runId).map((r) => r.action)).toEqual(["discarded", "escalated"]);
+    expect(await listReviews(runId, W)).toEqual([]);
+    await expect(recordReview({ runId, visitor: V, action: "discarded", editedText: "x", idempotencyKey: randomUUID() })).rejects.toMatchObject({ status: 400 });
+  });
+  it("escalate-only runs cannot be discarded or escalated, like approved", async () => {
+    const esc = (await startRun({ messageId: uid("message", 5), idempotencyKey: randomUUID(), provider: new MockProvider(), visitor: V })).runId;
+    for (const action of ["discarded", "escalated"] as const) await expect(recordReview({ runId: esc, visitor: V, action, idempotencyKey: randomUUID() })).rejects.toMatchObject({ status: 409 });
+  });
   it("escalate-only runs and unfinished runs cannot be approved", async () => {
     const esc = (await startRun({ messageId: uid("message", 5), idempotencyKey: randomUUID(), provider: new MockProvider(), visitor: V })).runId;
     await expect(recordReview({ runId: esc, visitor: V, action: "approved", idempotencyKey: randomUUID() })).rejects.toBeInstanceOf(HttpError);

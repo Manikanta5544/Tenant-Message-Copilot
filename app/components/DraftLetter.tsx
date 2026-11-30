@@ -5,13 +5,15 @@ import { checkEditedText } from "@/core/review";
 import { fmtDate } from "../lib/present";
 import { plainText } from "../lib/format";
 import { changeSentence, diffWords } from "../lib/diff";
-import type { ReviewRow, RunView, Seg } from "../lib/types";
+import type { DecisionKind, ReviewRow, RunView, Seg } from "../lib/types";
 import { fmtTime } from "./ReviewHistory";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
 import { cx } from "./ui/cx";
 
-type ReviewFn = (a: { action: "approved" | "edited"; edited_text?: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
+type ReviewFn = (a: { action: DecisionKind; edited_text?: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
+
+const DECISION_WORD: Record<DecisionKind, string> = { approved: "Approved", edited: "Approved with your edits", discarded: "Draft discarded", escalated: "Escalated to a person" };
 
 /** The draft: a serif letter on a 62ch measure. Values from the ledger and exact lease quotes are inline text with a footnote number
  *  that points at the evidence rail; they never wrap as blocks. Approve and Edit are recorded server-side (append-only);
@@ -28,7 +30,7 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
   const decided = [...reviews].reverse().find((r) => r.run_id === run.id && r.action !== "regenerated") ?? null;
   const start = () => { if (decided || editing) return; setError(null); setEditing({ text: plainText(segs) }); };
   const approve = async () => { if (decided || editing || busy) return; await submit({ action: "approved" }); };
-  async function submit(a: { action: "approved" | "edited"; edited_text?: string }) {
+  async function submit(a: { action: DecisionKind; edited_text?: string }) {
     setBusy(true); setError(null);
     const r = await onReview(a);
     setBusy(false);
@@ -104,11 +106,16 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
           <div className="mt-6 border-t border-border pt-3">
             {error && <p role="alert" className="mb-2 border-l-2 border-escalate-line pl-3 text-base text-escalate">{error}</p>}
             {decided ? (
-              <p role="status" className="text-base"><b className="font-medium">{decided.action === "edited" ? "Approved with your edits" : "Approved"} by you, <time className="tnum" dateTime={decided.created_at}>{fmtTime(decided.created_at)}</time> · recorded.</b> <span className="text-muted">Nothing was sent to the tenant.</span></p>
+              <p role="status" className={cx("border-l-2 pl-3 text-base", decided.action === "approved" || decided.action === "edited" ? "border-ready-line" : "border-border-strong")}>
+                <b className="font-medium">{DECISION_WORD[decided.action as DecisionKind]} by you, <time className="tnum" dateTime={decided.created_at}>{fmtTime(decided.created_at)}</time> · recorded.</b>{" "}
+                <span className="text-muted">{decided.action === "discarded" ? "Nothing was sent. The message still needs a reply." : decided.action === "escalated" ? "Nothing was sent. A person needs to handle this message." : "Nothing was sent to the tenant."}</span>
+              </p>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy} onClick={approve} aria-keyshortcuts="a" title="Records your approval in the review log. Nothing is sent to the tenant.">{busy ? "Recording…" : "Approve"}</Button>
                 <Button disabled={busy} onClick={start} aria-keyshortcuts="e"><Icon name="pencil" size={13} />Edit</Button>
+                <Button disabled={busy} onClick={() => void submit({ action: "escalated" })} title="Records that a person should handle this message instead. Nothing is sent.">Escalate</Button>
+                <Button variant="link" disabled={busy} onClick={() => void submit({ action: "discarded" })} title="Records that this draft will not be used. Nothing is sent.">Discard draft</Button>
                 <Button variant="link" className="ml-auto" onClick={onGenerate} title="Read the message again and write a new draft">Generate again</Button>
               </div>
             )}

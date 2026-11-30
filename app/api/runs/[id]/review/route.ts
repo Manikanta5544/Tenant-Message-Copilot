@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const Body = z.strictObject({
-  action: z.enum(["approved", "edited", "regenerated"]),
+  action: z.enum(["approved", "edited", "regenerated", "discarded", "escalated"]),
   edited_text: z.string().max(MAX_EDIT_CHARS).optional(),
   idempotency_key: z.string().uuid(),
 });

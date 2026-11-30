@@ -12,4 +12,6 @@ export const MIGRATIONS = [
   "0010_run_net_hash.sql",
   "0011_run_functions.sql",
   "0012_message_indexes.sql",
+  "0013_change_notifications.sql",
+  "0014_review_discard_escalate.sql",
 ] as const;

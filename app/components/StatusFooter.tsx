@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useStatus } from "../lib/useStatus";
+import LiveIndicator from "./LiveIndicator";
 import ThemeToggle from "./ThemeToggle";
 import { Dot, type Status } from "./ui/Dot";
 import { cx } from "./ui/cx";
@@ -65,8 +66,9 @@ export default function StatusFooter() {
           </div>
         )}
       </div>
+      <span className="ml-auto sm:ml-3"><LiveIndicator /></span>
       <span className="tnum ml-auto hidden min-w-[11.5rem] shrink-0 text-right sm:inline" title="Leases, balances and due dates are computed as of this fixed date.">{s ? `Demo date ${s.as_of}` : ""}</span>
-      <span className="ml-auto sm:ml-0"><ThemeToggle /></span>
+      <span className="ml-2 sm:ml-0"><ThemeToggle /></span>
     </footer>
   );
 }

@@ -5,7 +5,7 @@ import { changeSentence, diffWords } from "../lib/diff";
 import DiffText from "./DiffText";
 import { linkState } from "../lib/evidence";
 import type { Fact } from "@/core/types";
-import type { InboxRow, LayerView, ReviewRow, RunView, Seg, TraceRow } from "../lib/types";
+import type { DecisionKind, InboxRow, LayerView, ReviewRow, RunView, Seg, TraceRow } from "../lib/types";
 import type { RunState } from "../lib/run-state";
 import { INTENT_LABEL } from "../lib/format";
 import { footnotes } from "../lib/evidence";
@@ -24,7 +24,7 @@ import { Sheet } from "./ui/Sheet";
 import { Tabs } from "./ui/Tabs";
 
 type Tab = "draft" | "verification" | "trace";
-type ReviewFn = (runId: string, a: { action: "approved" | "edited"; edited_text?: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
+type ReviewFn = (runId: string, a: { action: DecisionKind; edited_text?: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
 const MODE_WORD: Record<string, string> = { live: "Live model", replay: "Replayed model responses", mock: "Mock run, not a real model", fallback: "Standard reply", template: "Standard reply" };
 const DOCKED = "(min-width: 1360px)";
@@ -43,7 +43,7 @@ export default function Workspace({ row, thread = [], state, previousText, onGen
   );
 }
 
-function Ready({ row, thread, run, trace, reviews, previousText, onGenerate, onReview }: { previousText?: string; row: InboxRow; thread: InboxRow[]; run: RunView; trace: TraceRow[]; reviews: ReviewRow[]; onGenerate: () => void; onReview: (a: { action: "approved" | "edited"; edited_text?: string }) => ReturnType<ReviewFn> }) {
+function Ready({ row, thread, run, trace, reviews, previousText, onGenerate, onReview }: { previousText?: string; row: InboxRow; thread: InboxRow[]; run: RunView; trace: TraceRow[]; reviews: ReviewRow[]; onGenerate: () => void; onReview: (a: { action: DecisionKind; edited_text?: string }) => ReturnType<ReviewFn> }) {
   const [tab, setTab] = useState<Tab>("draft");
   const [compare, setCompare] = useState(false);
   const facts = useMemo(() => (run.facts ?? []) as Fact[], [run]);

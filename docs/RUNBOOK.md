@@ -10,6 +10,7 @@ All variables are declared and validated in `core/env.ts`; a bad value fails rea
 | `LLM_BASE_URL`, `LLM_MODEL_TRIAGE/DRAFT/CHECK` | live | endpoint and model IDs; confirm with `npm run models` |
 | `LLM_REASONING_EFFORT`, `LLM_OUTPUT_HEADROOM`, `LLM_JSON_MODE`, `LLM_PRICES_JSON` | no | reasoning-model tuning, JSON-mode toggle, prices for cost accounting |
 | `DATABASE_URL_APP` | prod | pooled URL of the restricted role `copilot_app` |
+| `DATABASE_URL_LISTEN` | no | direct (host without `-pooler`) URL of the same role. Used only for the one `LISTEN` connection per instance that pushes live updates. Unset on a pooled `DATABASE_URL_APP`, streams poll instead |
 | `DATABASE_URL_OWNER`, `APP_ROLE_PASSWORD` | migrate/seed only | direct owner URL (never on Vercel); password given to `copilot_app` |
 | `VISITOR_SALT` | prod: 32+ chars | salt for the visitor hash used by rate limits and visitor-scoped runs |
 | `DEMO_AS_OF_DATE` | no | the "today" scenarios are computed against |
@@ -30,7 +31,11 @@ All variables are declared and validated in `core/env.ts`; a bad value fails rea
 
 ## Deploying a schema change
 
-Run `npm run migrate` against the direct owner URL before the new application version takes traffic: migrations 0011 (run functions) and 0012 (message indexes) are required by the code that calls them, and `/api/ready` reports `migrations` as failing until they are applied. During a rolling deploy the older version keeps working against the newer schema, because the advisory-lock keys and the ETag token format are unchanged.
+Run `npm run migrate` against the direct owner URL before the new application version takes traffic: migrations 0011 (run functions), 0012 (message indexes), 0013 (change notifications) and 0014 (review decisions) are required by the code that calls them, and `/api/ready` reports `migrations` as failing until they are applied. During a rolling deploy the older version keeps working against the newer schema, because the advisory-lock keys and the ETag token format are unchanged.
+
+## Live updates
+
+`/api/system` reports `change_feed` (`live`, `polling`, `connecting` or `idle` when no stream is open, subscribers, reconnects, seconds since the last notification) and `limits.streams_open`; `pool` reports connections open, idle and waiting. `/api/ready` lists the feed as informational and never fails on it: with the feed down every stream polls, which is slower (inbox changes within about a second, run events within 250 ms) but correct. Logs carry one JSON line per feed state change (`"msg":"change feed"`); a `polling` line followed by `connecting` is a reconnect with backoff (1 s doubling to 30 s), and every stream is told to read again once the feed is back, so nothing sent in the gap is missed. A feed that stays `polling` with a direct URL configured means the role cannot `LISTEN` or the database refuses the extra connection. Each instance with open streams holds one extra connection: count it in `max_connections` (instances x (`DB_POOL_MAX` + 1)).
 
 ## Rotate keys
 - **Model key:** create a new key at the provider, set `LLM_API_KEY` in Vercel, redeploy, run `npm run doctor`, then revoke the old key.

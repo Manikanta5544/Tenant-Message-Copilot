@@ -2,6 +2,7 @@ import { appUrl, withScope } from "@/db/client";
 import { DEMO_ORG_ID } from "@/db/ids";
 import { MIGRATIONS } from "@/db/manifest";
 import { bootStatus, getEnv } from "@/core/env";
+import { liveHub } from "@/db/live";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,9 @@ export async function GET() {
   } catch {
     checks.database = { ok: false, detail: "database unreachable" };
   }
+  // Informational: without the change feed live views poll instead, which is a supported mode, so this never makes the instance not ready.
+  const feed = liveHub.health();
+  checks.change_feed = { ok: true, detail: `${feed.state}, ${feed.subscribers} subscribed` };
   const boot = bootStatus();
   checks.configuration = boot.ok ? { ok: true, detail: getEnv().PROVIDER_MODE } : { ok: false, detail: boot.problems.join("; ") };
 

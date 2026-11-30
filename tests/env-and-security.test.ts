@@ -21,6 +21,8 @@ describe("D1/D6 environment schema", () => {
   });
   it("production requires the app database URL", () => {
     expect(() => parseEnv({ ...prod, DATABASE_URL_APP: undefined })).toThrow(/DATABASE_URL_APP/);
+    expect(parseEnv({ ...prod, DATABASE_URL_LISTEN: "postgres://u:p@h/db" }).DATABASE_URL_LISTEN).toBe("postgres://u:p@h/db");
+    expect(parseEnv(prod).DATABASE_URL_LISTEN).toBeUndefined();
   });
   it("reports every problem at once and accepts a valid production config", () => {
     try { parseEnv({ NODE_ENV: "production", PROVIDER_MODE: "mock" }); throw new Error("should fail"); }

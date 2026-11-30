@@ -2,7 +2,9 @@
 import { resetNote } from "../lib/reset-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setInboxSnapshot } from "../lib/inbox-snapshot";
-import type { InboxRow, ReviewRow } from "../lib/types";
+import { setFeedState } from "../lib/feed-state";
+import { describeChanges, mergeRows, watchInbox } from "../lib/live-inbox";
+import type { InboxRow, ReviewActionKind, ReviewRow } from "../lib/types";
 import type { RunState } from "../lib/run-state";
 import Composer, { type Resident } from "./Composer";
 import InboxList, { type InboxHandle } from "./InboxList";
@@ -47,11 +49,49 @@ export default function Workbench() {
     try {
       const r = await fetch("/api/inbox");
       if (!r.ok) { setLoadErr(await readProblem(r, "The inbox could not be loaded.")); return; }
-      const j = await r.json(); setInbox(j); setLoadErr(null);
+      const j = await r.json(); setLoadErr(null);
+      // Rows that did not change keep their identity, so a refresh re-renders only what changed.
+      setInbox((prev) => (prev && Array.isArray(j?.messages) ? { ...j, messages: mergeRows(prev.messages, { rows: j.messages, order: j.messages.map((m: InboxRow) => m.message_id) }) } : j));
       if (Array.isArray(j?.messages)) setInboxSnapshot(j.messages);
     } catch { setLoadErr(networkProblem("The inbox could not be loaded. Check your connection, then try again.")); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Re-reads a run this tab already shows; a tab that never opened the message has nothing to update.
+  const refreshRun = useCallback(async (messageId: string, runId: string, review = false) => {
+    try {
+      const r = await fetch(`/api/runs/${runId}`); if (!r.ok) return;
+      const j = (await r.json()) as { run: import("../lib/types").RunView; trace: import("../lib/types").TraceRow[]; reviews?: ReviewRow[] };
+      if (j.run.status === "running") return;
+      setRuns((s) => { const c = s[messageId]; if (!c || c.status === "loading" || (c.status === "ready" && c.run.id !== runId && review)) return s; return { ...s, [messageId]: { status: "ready", run: j.run, trace: j.trace, reviews: j.reviews ?? [] } }; });
+    } catch { /* offline: the next open reads it */ }
+  }, []);
+
+  // Live inbox: rows change in place when anything changes anywhere (another tab, another person's instance), without a refetch of the whole page.
+  const rowsNow = useRef<InboxRow[]>([]);
+  rowsNow.current = inbox?.messages ?? [];
+  const [note, setNote] = useState("");
+  const runsRef = useRef(runs); runsRef.current = runs;
+  useEffect(() => {
+    if (!inbox) return;
+    return watchInbox({
+      onState: setFeedState,
+      onRows: (ev) => {
+        const prev = rowsNow.current, next = mergeRows(prev, ev);
+        if (next === prev) return;
+        rowsNow.current = next;
+        setInbox((i) => (i ? { ...i, messages: next } : i));
+        setInboxSnapshot(next);
+        const said = describeChanges(prev, next);
+        if (said.length) setNote(said.join(". "));
+        // A message already open in this tab shows its newest run: re-read it when its run changed elsewhere.
+        const before = new Map(prev.map((r) => [r.message_id, r]));
+        for (const r of next) {
+          const o = before.get(r.message_id), c = runsRef.current[r.message_id];
+          if (o && r.run && c?.status === "ready" && (r.run.id !== o.run?.id || r.run.status !== o.run?.status || r.run.route !== o.run?.route)) void refreshRun(r.message_id, r.run.id);
+        }
+      },
+    });
+  }, [inbox === null, refreshRun]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The server answers POST /api/runs at once and finishes the pipeline afterwards. The run is watched over a live stream
   // (EventSource) and falls back to polling by itself; either way the steps shown are real stored trace events.
@@ -70,18 +110,10 @@ export default function Workbench() {
       if (!m || typeof m.messageId !== "string" || typeof m.runId !== "string") return;
       const { messageId, runId } = m;
       void refresh();
-      // Only re-read what this tab already shows; a tab that never opened the message has nothing to update.
-      void (async () => {
-        try {
-          const r = await fetch(`/api/runs/${runId}`); if (!r.ok) return;
-          const j = (await r.json()) as { run: import("../lib/types").RunView; trace: import("../lib/types").TraceRow[]; reviews?: ReviewRow[] };
-          if (j.run.status === "running") return;
-          setRuns((s) => { const c = s[messageId]; if (!c || c.status === "loading" || (c.status === "ready" && c.run.id !== runId && m.type === "review")) return s; return { ...s, [messageId]: { status: "ready", run: j.run, trace: j.trace, reviews: j.reviews ?? [] } }; });
-        } catch { /* offline: the next open reads it */ }
-      })();
+      void refreshRun(messageId, runId, m.type === "review");
     };
     return () => { ch.close(); bc.current = null; };
-  }, [refresh]);
+  }, [refresh, refreshRun]);
   // `running` is true only for a run this tab just started or that the server still reports as running. A finished run that is merely being opened
   // replays its stored trace over the stream; showing those events as progress made the pipeline stepper flash for seconds on a slow database.
   const loadRun = useCallback((messageId: string, runId: string, running = true): Promise<void> => new Promise<void>((resolve) => {
@@ -129,7 +161,7 @@ export default function Workbench() {
   }, [inbox === null, select]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Records a reviewer decision (append-only, server-side). Nothing is sent to a tenant.
-  const review = async (row: InboxRow, runId: string, a: { action: "approved" | "edited" | "regenerated"; edited_text?: string }): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const review = async (row: InboxRow, runId: string, a: { action: ReviewActionKind; edited_text?: string }): Promise<{ ok: true } | { ok: false; reason: string }> => {
     try {
       const r = await fetch(`/api/runs/${runId}/review`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...a, idempotency_key: crypto.randomUUID() }) });
       const j = await r.json();
@@ -208,6 +240,7 @@ export default function Workbench() {
           <Overview rows={rows} facts={inbox?.overview} onSelect={select} />
         )}
       </section>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="inbox-announcer">{note}</p>
       <Sheet open={help} onClose={() => setHelp(false)} title="Keyboard shortcuts">
         <dl className="grid grid-cols-[5rem_1fr] items-center gap-y-2 text-base">
           {[["j / k", "Next / previous message"], ["Enter", "Open the focused message"], ["/", "Search the inbox"], ["a", "Approve the draft"], ["e", "Edit the draft"], ["?", "Show this list"], ["Esc", "Close a dialog"]].map(([k, v]) => <div key={k} className="contents"><dt><Kbd>{k}</Kbd></dt><dd>{v}</dd></div>)}

@@ -6,7 +6,7 @@ import { appUrl, withScope } from "./client";
 import { DEMO_ORG_ID } from "./ids";
 import { HttpError, toReviewRow } from "./runs";
 
-export type ReviewActionKind = "approved" | "edited" | "regenerated";
+export type ReviewActionKind = "approved" | "edited" | "regenerated" | "discarded" | "escalated";
 export interface ReviewRow { id: string; run_id: string; action: ReviewActionKind; edited_text: string | null; created_at: string }
 
 export const MAX_REVIEWS_PER_HOUR = 60;

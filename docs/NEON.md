@@ -13,7 +13,7 @@
    npm run seed           # synthetic data, then baseline runs for the 5 scenarios through the live model
    npm run doctor         # env, both roles, non-bypass RLS role, migrations, model IDs, billed one-token round trips
    ```
-4. **Set the Vercel environment** (Production): `PROVIDER_MODE=live`, `LLM_API_KEY`, `LLM_MODEL_*` (as printed by `npm run models`), `DATABASE_URL_APP` (pooled, `copilot_app`), `VISITOR_SALT` (`openssl rand -hex 32`), `DEMO_AS_OF_DATE`. Do **not** put `DATABASE_URL_OWNER` on Vercel.
+4. **Set the Vercel environment** (Production): `PROVIDER_MODE=live`, `LLM_API_KEY`, `LLM_MODEL_*` (as printed by `npm run models`), `DATABASE_URL_APP` (pooled, `copilot_app`), optionally `DATABASE_URL_LISTEN` (the direct URL, host without `-pooler`, with the same `copilot_app` user and password; live updates need it because a pooled connection cannot hold `LISTEN`, and without it the streams poll), `VISITOR_SALT` (`openssl rand -hex 32`), `DEMO_AS_OF_DATE`. Do **not** put `DATABASE_URL_OWNER` on Vercel.
 5. **Deploy**, then confirm readiness: `curl -s https://<your-domain>/api/ready` returns `{"ok":true,...}` with every check `ok`. A 503 lists what is wrong.
 6. **Close the "Neon isolation: not run" gap.** Create a second Neon branch named `test` (never reuse the app branch: the tests drop and rebuild the schema), then:
    ```bash

@@ -332,3 +332,81 @@ Each level is one run on a shared two-core host, so differences of a few millise
 ## Server CPU per request
 
 Server process CPU time (user plus system, from `/proc`) across `npm run load -- 25` (125 requests, three runs each, same host and settings): 0.76, 0.76 and 0.83 s before; 0.60, 0.73 and 0.78 s after, that is 6.1 to 6.6 ms and 4.8 to 6.2 ms per request. The ranges overlap, so no CPU gain is claimed; the change removes database waits, not CPU work.
+
+## Load with the shared change feed (`npm run load -- N`, same host and settings; cells are p50 / p95 / p99 ms)
+
+The load generator waits for each run with the run stream, so these rows include the change-feed wake-up. 'Previous' is the table above.
+
+**1 visitor.** RSS after 148 / 145 MB; pool wait p95 8 / 4 ms; 5xx 0 / 0; 429 rate 0.0% / 0.0%.
+
+| operation | previous | with change feed |
+|---|---|---|
+| inbox | 7/7/7 | 7/7/7 |
+| stored run | 13/13/13 | 9/9/9 |
+| 304 | 8/8/8 | 10/10/10 |
+| create run | 38/38/38 | 35/35/35 |
+| SSE first event | 32/32/32 | 37/37/37 |
+| SSE until done | 293/293/293 | 42/42/42 |
+
+**5 visitors.** RSS after 157 / 156 MB; pool wait p95 6 / 6 ms; 5xx 0 / 0; 429 rate 0.0% / 0.0%.
+
+| operation | previous | with change feed |
+|---|---|---|
+| inbox | 34/52/52 | 25/47/47 |
+| stored run | 18/28/28 | 29/47/47 |
+| 304 | 25/45/45 | 13/53/53 |
+| create run | 43/48/48 | 38/39/39 |
+| SSE first event | 50/60/60 | 49/76/76 |
+| SSE until done | 305/316/316 | 84/312/312 |
+
+**10 visitors.** RSS after 162 / 159 MB; pool wait p95 6 / 6 ms; 5xx 0 / 0; 429 rate 0.0% / 0.0%.
+
+| operation | previous | with change feed |
+|---|---|---|
+| inbox | 80/126/126 | 53/95/95 |
+| stored run | 35/51/51 | 33/61/61 |
+| 304 | 48/71/71 | 56/59/59 |
+| create run | 49/69/69 | 56/66/66 |
+| SSE first event | 80/95/95 | 65/67/67 |
+| SSE until done | 325/332/332 | 94/140/140 |
+
+**25 visitors.** RSS after 172 / 174 MB; pool wait p95 5 / 7 ms; 5xx 0 / 0; 429 rate 0.0% / 0.0%.
+
+| operation | previous | with change feed |
+|---|---|---|
+| inbox | 161/469/479 | 110/178/178 |
+| stored run | 87/270/280 | 74/104/113 |
+| 304 | 76/106/115 | 76/112/114 |
+| create run | 74/119/121 | 97/149/154 |
+| SSE first event | 139/194/201 | 157/205/206 |
+| SSE until done | 384/492/517 | 275/320/329 |
+
+**50 visitors.** RSS after 189 / 190 MB; pool wait p95 4 / 6 ms; 5xx 0 / 0; 429 rate 0.0% / 0.0%.
+
+| operation | previous | with change feed |
+|---|---|---|
+| inbox | 227/319/322 | 221/308/341 |
+| stored run | 175/211/222 | 176/180/201 |
+| 304 | 197/229/233 | 193/221/225 |
+| create run | 214/234/248 | 197/208/217 |
+| SSE first event | 288/353/365 | 308/338/365 |
+| SSE until done | 544/607/632 | 551/640/691 |
+
+Only the run-to-done row at 1 to 10 visitors moved beyond variation (293 to 42 ms at one visitor, 325 to 94 ms at ten): a stream used to notice a finished run at its next 250 ms poll and now wakes on the notification. At 25 and 50 visitors the host's two cores set the latency and no change is claimed; the remaining differences are inside run-to-run variation for single runs.
+
+## Live inbox and streams
+
+| check | result |
+|---|---|
+| message added in one browser, shown in another browser of the same visitor (`npm run e2e:live`) | 95 to 106 ms |
+| same, across two server instances on one database | 95 and 104 ms |
+| same, listener connection killed first | 1.3 s (reconnect backoff 1 s, then every subscriber reads again) |
+| stream refused (cap reached): polling fallback | 3.3 s, indicator reads "Checking every 3 s" |
+| another visitor's browser | never receives the row, over the stream or by polling |
+| DOM mutations for one live row insert | 8, no existing row node replaced, selection and scroll unchanged |
+| database stopped for 4 s mid-stream | indicator moves to "Checking every 3 s", no page error, next message shown 99 ms after the database returned |
+| 20 concurrent run requests over two instances, one address, limit 3 per hour | 3 accepted in total across the two attempts, the rest 429 |
+
+1,000 inbox streams held for 5 minutes (`npm run streams -- --n 1000 --seconds 300 --write-every 5`, 1,000 different clients, one message written every 5 s, two cores shared with the generator): 0 streams refused; 5,000 stream opens in total because each stream is closed by the server every 70 s and reopened; `/api/health` answered in 2 to 18 ms throughout; the server held 1,034 to 1,040 file descriptors; Postgres connections of the application role 5 to 11 (one of them the listener) and pool waiters 0; server CPU 6 to 11 % with brief 24 to 29 % peaks when streams recycled. Resident memory rose from 314 MB to 613 MB in the first 140 s and then to 632 MB by 300 s, so it was not flat over the window; it was not measured beyond 5 minutes, and whether it stays level is unverified. All streams and subscriptions were released within 5.2 s of the clients closing, and the listener connection closed with them.
+
+Client memory (4 minutes, 120 live row updates, two stream reconnects, page forced to collect before each sample): JS heap 3.7 to 4.0 MB, DOM nodes 471 to 472. A 30-minute run was not made.

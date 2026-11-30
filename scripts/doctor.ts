@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { EnvError, parseEnv, rawEnv, type Env, type RawEnv } from "../core/env";
 import { ASSUMED_PRICES_DATE, modelAvailability, openAICompatFromEnv } from "../core/providers/openai-compat";
+import { supportsListen } from "../db/live";
 import { MIGRATIONS } from "../db/manifest";
 import { s0Audit } from "./s0-audit";
 
@@ -51,6 +52,8 @@ export async function doctor(raw: RawEnv = rawEnv(), o: { roundtrip?: boolean; f
   else try { await withClient(ownerUrl, (c) => c.query("SELECT 1")); out.push(ok("database (owner role)", "connected")); }
   catch (e) { out.push(bad("database (owner role)", msg(e), "Check DATABASE_URL_OWNER (Neon: the direct URL) and that the database is reachable.")); }
 
+  const listenUrl = env.DATABASE_URL_LISTEN ?? appUrl;
+  if (listenUrl && !supportsListen(listenUrl)) out.push(warning("live updates", "the app URL is pooled, so the inbox and run streams poll the database", "Set DATABASE_URL_LISTEN to the direct URL (host without -pooler) of the copilot_app role to let one connection per instance push changes instead."));
   if (!appUrl) out.push(bad("database (app role)", "DATABASE_URL_APP is not set", "Set the POOLED connection string of the restricted role copilot_app."));
   else {
     try {

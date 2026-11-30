@@ -83,7 +83,7 @@ See `.env.example` (every variable is commented). Secrets stay server side; `.en
 
 ## Operations notes
 
-- **Live trace.** `POST /api/runs` returns at once and the pipeline finishes after the response; the UI polls every 700 ms. This is polling, not SSE (SSE was a Tier 2 item and was skipped).
+- **Live trace.** `POST /api/runs` returns at once and the pipeline finishes after the response; the run page follows it over Server-Sent Events (see Live updates below), with polling as the fallback.
 - **Retrieval adjudication.** After clause search, one model call keeps only relevant clauses and flags conflicts; it can remove evidence but never add it.
 - **Limits.** Per-visitor (IP hash) hourly caps on runs and messages, a hard daily run cap on the real UTC date, and one retry on 429/5xx. A free-tier eval run needs `EVAL_PACE_MS` pacing.
 - **Eval validity.** A run with more than 10% fallbacks or errors is invalid, fails the gate and is never saved as a baseline.
@@ -99,7 +99,7 @@ Measured so far (mock only, tests the application, not model quality): tier 1, 2
 
 ## Real-time, load and performance
 
-- Live updates use Server-Sent Events (`GET /api/runs/:id/events`) with an automatic polling fallback. Caps: `SSE_MAX_PER_IP`, `SSE_MAX_GLOBAL`.
+- Live updates use Server-Sent Events: `GET /api/runs/:id/events` for a run and `GET /api/inbox/events` for the inbox, which updates rows in place across tabs and instances. Each instance holds one Postgres connection with `LISTEN` and fans notifications out to its streams, so open streams add no per-stream polling. Without a direct connection (a pooled `DATABASE_URL_APP` and no `DATABASE_URL_LISTEN`) the streams poll instead and the footer says so. The inbox falls back to polling every 3 s when the stream cap is reached. Caps: `SSE_MAX_PER_IP`, `SSE_MAX_GLOBAL`. `npm run e2e:live` checks cross-browser delivery; `npm run streams -- --n 1000 --seconds 300 --pid <server pid>` holds many streams open and samples the server.
 - Model calls are limited per instance (`LLM_MAX_CONCURRENCY`, `LLM_QUEUE_WAIT_MS`); beyond that the draft falls back visibly as "busy".
 - `/system` shows runs, latency by stage, retry rate, provider headroom, budget and limits.
 - `npm run load -- 50` (set `TRUST_PROXY=1` on the server and a high `DEMO_DAILY_BUDGET_USD`), `npm run perf`, `npm run explain`, `npm run roundtrips` (database round trips per operation). Results and caveats: docs/PERF.md.
