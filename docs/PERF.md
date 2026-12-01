@@ -19,7 +19,7 @@ Bundle: no further route-splitting is done. The command palette, trace table, de
 
 ## Load (`npm run load -- 50`, 50 simultaneous visitors with distinct addresses)
 
-Production build, live mode against an unreachable provider (so create-run exercises the honest fallback), `TRUST_PROXY=1`, 2 vCPUs shared by the load generator, Node and Postgres:
+Production build, live mode against an unreachable provider (so create-run exercises the fallback response), `TRUST_PROXY=1`, 2 vCPUs shared by the load generator, Node and Postgres:
 
 | operation | n | p50 ms | p95 ms | p99 ms | budget p95 ms | p95 | result |
 |---|---|---|---|---|---|---|---|
