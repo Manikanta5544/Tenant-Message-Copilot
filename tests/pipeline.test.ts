@@ -4,6 +4,7 @@ import { MockProvider, type MockOptions } from "../core/providers/mock";
 import { closeAllPools } from "../db/client";
 import { runMessage } from "../evals/harness";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const ASOF = "2026-11-19";
 const run = (unit: string, message: string, o: MockOptions = {}, extra: Partial<Parameters<typeof runMessage>[0]> = {}) =>
@@ -246,7 +247,7 @@ describe.skipIf(!HAS_DB)("budget exhausted end to end (real database budget, tin
     const { worstCaseCostMicroUsd } = await import("../core/provider");
     const pg = (await import("pg")).default;
     const day = "2031-02-02";
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect(); await c.query("DELETE FROM budget_days WHERE day = $1", [day]); await c.end();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect(); await c.query("DELETE FROM budget_days WHERE day = $1", [day]); await c.end();
     const cap = worstCaseCostMicroUsd() + 10; // fits one worst-case reservation; once a run spends its actual cost, less than one worst case remains
     const budget = dbBudget(APP_URL!, ORG_A, day, cap);
     let calls = 0;

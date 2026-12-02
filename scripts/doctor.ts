@@ -6,6 +6,7 @@ import path from "node:path";
 import { EnvError, parseEnv, rawEnv, type Env, type RawEnv } from "../core/env";
 import { ASSUMED_PRICES_DATE, modelAvailability, openAICompatFromEnv } from "../core/providers/openai-compat";
 import { supportsListen } from "../db/live";
+import { DbUrlError, pgConfig, resolveTls } from "../db/tls.mjs";
 import { MIGRATIONS } from "../db/manifest";
 import { s0Audit } from "./s0-audit";
 
@@ -16,8 +17,8 @@ const warning = (name: string, detail: string, hint: string): CheckResult => ({ 
 const skip = (name: string, detail: string): CheckResult => ({ name, ok: true, skipped: true, detail });
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 160);
 
-async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 8000 });
+async function withClient<T>(url: string, variable: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client(pgConfig(url, variable, { connectionTimeoutMillis: 8000 }));
   await c.connect();
   try { return await fn(c); } finally { await c.end(); }
 }
@@ -49,15 +50,20 @@ export async function doctor(raw: RawEnv = rawEnv(), o: { roundtrip?: boolean; f
   }
   const ownerUrl = env.DATABASE_URL_OWNER, appUrl = env.DATABASE_URL_APP;
   if (!ownerUrl) out.push(bad("database (owner role)", "DATABASE_URL_OWNER is not set", "Set the DIRECT (non-pooled) connection string; it is used by migrate and seed."));
-  else try { await withClient(ownerUrl, (c) => c.query("SELECT 1")); out.push(ok("database (owner role)", "connected")); }
+  else try { await withClient(ownerUrl, "DATABASE_URL_OWNER", (c) => c.query("SELECT 1")); out.push(ok("database (owner role)", "connected")); }
   catch (e) { out.push(bad("database (owner role)", msg(e), "Check DATABASE_URL_OWNER (Neon: the direct URL) and that the database is reachable.")); }
 
+  for (const [variable, url] of [["DATABASE_URL_OWNER", ownerUrl], ["DATABASE_URL_APP", appUrl], ["DATABASE_URL_LISTEN", env.DATABASE_URL_LISTEN]] as const) {
+    if (!url) continue;
+    try { out.push(ok(`database TLS (${variable})`, resolveTls(url, variable).summary)); }
+    catch (e) { out.push(bad(`database TLS (${variable})`, e instanceof DbUrlError ? e.message : msg(e), "Fix the URL as described, then run this check again.")); }
+  }
   const listenUrl = env.DATABASE_URL_LISTEN ?? appUrl;
   if (listenUrl && !supportsListen(listenUrl)) out.push(warning("live updates", "the app URL is pooled, so the inbox and run streams poll the database", "Set DATABASE_URL_LISTEN to the direct URL (host without -pooler) of the copilot_app role to let one connection per instance push changes instead."));
   if (!appUrl) out.push(bad("database (app role)", "DATABASE_URL_APP is not set", "Set the POOLED connection string of the restricted role copilot_app."));
   else {
     try {
-      await withClient(appUrl, async (c) => {
+      await withClient(appUrl, "DATABASE_URL_APP", async (c) => {
         out.push(ok("database (app role)", "connected"));
         const r = (await c.query("SELECT current_user AS u, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user")).rows[0];
         out.push(r && !r.rolsuper && !r.rolbypassrls ? ok("RLS role is non-bypass", `${r.u}: no superuser, no BYPASSRLS`) : bad("RLS role is non-bypass", `runtime role ${r?.u} can bypass row level security`, "DATABASE_URL_APP must use copilot_app, not an owner or superuser. Run `npm run migrate` and set APP_ROLE_PASSWORD."));

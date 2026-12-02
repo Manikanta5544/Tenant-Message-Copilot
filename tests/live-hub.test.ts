@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LiveHub, affectsVisitor, supportsListen, type ListenClient } from "../db/live";
+import { LiveHub, affectsVisitor, feedLogLevel, supportsListen, type FeedEvent, type FeedReason, type ListenClient } from "../db/live";
 
 class FakeClient implements ListenClient {
   static all: FakeClient[] = [];
@@ -121,5 +121,78 @@ describe("affectsVisitor", () => {
     expect(affectsVisitor("run1:abc", "abc")).toBe(true);
     expect(affectsVisitor("run1:other", "abc")).toBe(false);
     expect(affectsVisitor("run1", "abc")).toBe(true);
+  });
+});
+
+describe("change-feed log levels", () => {
+  beforeEach(() => { FakeClient.all = []; });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("maps each reason to a level: warn only for a listener that should work and does not", () => {
+    const level: Record<FeedReason, "info" | "warn" | null> = { connected: "info", connecting: null, idle: "info", pooled: "info", retry_failed: "info", lost: "warn", unavailable: "warn", misconfigured: "warn" };
+    for (const [reason, want] of Object.entries(level)) expect(feedLogLevel(reason as FeedReason), reason).toBe(want);
+  });
+
+  const events = (h: LiveHub) => { const out: FeedEvent[] = []; h.onEvent((e) => out.push(e)); return out; };
+
+  it("normal operation never reaches warn: connect, serve, go idle", async () => {
+    vi.useFakeTimers();
+    const h = hub(); const ev = events(h);
+    const off = h.subscribe("tmc_run", "r1", () => {}); await flush();
+    off(); await flush();
+    expect(ev.map((e) => e.reason)).toEqual(["connecting", "connected", "idle"]);
+    expect(ev.map((e) => feedLogLevel(e.reason)).filter((l) => l === "warn")).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("a pooled endpoint is reported once at info, never as a loss", () => {
+    vi.useFakeTimers();
+    const h = hub("postgres://u:p@ep-x-pooler.eu.aws.neon.tech/db"); const ev = events(h);
+    const off = h.subscribe("tmc_run", "r1", () => {}); off();
+    expect(ev.map((e) => [e.reason, feedLogLevel(e.reason)])).toEqual([["pooled", "info"]]);
+    vi.useRealTimers();
+  });
+
+  it("losing a live listener warns once, with the reconnect count, and the retries inside that outage are info", async () => {
+    vi.useFakeTimers();
+    let fail = false;
+    const h = new LiveHub(() => "postgres://u:p@db.internal:5432/x", () => { const c = new FakeClient(); c.failConnect = fail; return c; });
+    const ev = events(h);
+    const off = h.subscribe("tmc_run", "r1", () => {}); await flush();
+    fail = true;
+    FakeClient.all[0]!.emit("error", new Error("terminated")); await flush();
+    await vi.advanceTimersByTimeAsync(1000); await flush();
+    await vi.advanceTimersByTimeAsync(2000); await flush();
+    fail = false;
+    await vi.advanceTimersByTimeAsync(4000); await flush();
+    const warns = ev.filter((e) => feedLogLevel(e.reason) === "warn");
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toMatchObject({ reason: "lost", state: "polling", reconnects: 1 });
+    expect(ev.map((e) => e.reason)).toContain("retry_failed");
+    expect(ev.at(-1)).toMatchObject({ reason: "connected" });
+    off(); await flush();
+    vi.useRealTimers();
+  });
+
+  it("a listener that never connects warns once as unavailable, and a later loss after recovery warns again", async () => {
+    vi.useFakeTimers();
+    let fail = true;
+    const h = new LiveHub(() => "postgres://u:p@db.internal:5432/x", () => { const c = new FakeClient(); c.failConnect = fail; return c; });
+    const ev = events(h);
+    const off = h.subscribe("tmc_run", "r1", () => {}); await flush();
+    await vi.advanceTimersByTimeAsync(1000); await flush();
+    expect(ev.filter((e) => feedLogLevel(e.reason) === "warn").map((e) => e.reason)).toEqual(["unavailable"]);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(2000); await flush();
+    FakeClient.all.at(-1)!.emit("end"); await flush();
+    expect(ev.filter((e) => feedLogLevel(e.reason) === "warn").map((e) => e.reason)).toEqual(["unavailable", "lost"]);
+    off(); await flush();
+    vi.useRealTimers();
+  });
+
+  it("an unusable URL is reported as misconfigured", () => {
+    const h = new LiveHub(() => { throw new Error("DATABASE_URL_APP is not set"); }, () => new FakeClient()); const ev = events(h);
+    const off = h.subscribe("tmc_run", "r1", () => {}); off();
+    expect(ev.map((e) => e.reason)).toEqual(["misconfigured"]);
   });
 });

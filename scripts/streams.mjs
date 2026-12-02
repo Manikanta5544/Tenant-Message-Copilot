@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import pg from "pg";
+import { pgConfig } from "../db/tls.mjs";
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const N = Number(arg("n", "1000")), SECONDS = Number(arg("seconds", "300")), PID = arg("pid", ""), WRITE_EVERY = Number(arg("write-every", "5"));
@@ -33,7 +34,7 @@ const ticks = () => { try { const f = fs.readFileSync(`/proc/${PID}/stat`, "utf8
 const rssMb = () => { try { return Math.round(Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${PID}/status`, "utf8"))[1]) / 1024); } catch { return 0; } };
 const fds = () => { try { return fs.readdirSync(`/proc/${PID}/fd`).length; } catch { return 0; } };
 const probe = async () => { const t = performance.now(); await fetch(new URL("/api/health", BASE)).then((r) => r.arrayBuffer()).catch(() => {}); return performance.now() - t; };
-const db = process.env.DATABASE_URL_APP ? new pg.Client({ connectionString: process.env.DATABASE_URL_OWNER ?? process.env.DATABASE_URL_APP }) : null;
+const db = process.env.DATABASE_URL_OWNER ? new pg.Client(pgConfig(process.env.DATABASE_URL_OWNER, "DATABASE_URL_OWNER")) : null;
 await db?.connect();
 const conns = async () => db ? Number((await db.query("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = 'copilot_app'")).rows[0].count) : -1;
 

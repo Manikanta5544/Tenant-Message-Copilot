@@ -5,8 +5,8 @@ import pg from "pg";
 import { MockProvider } from "../core/providers/mock";
 import { closeAllPools } from "../db/client";
 import { createRun, getRun, listInbox, pollRun, runVersion, visitorHash } from "../db/runs";
-import { listReviews } from "../db/review";
 import { DEMO_ORG_ID } from "../db/ids";
+import { pgConfig } from "../db/tls.mjs";
 
 let sent = 0;
 const original = pg.Client.prototype.query;
@@ -21,7 +21,7 @@ async function count<T>(fn: () => Promise<T>): Promise<{ out: T; trips: number }
 
 const url = process.env.DATABASE_URL_APP;
 if (!url) { console.error("DATABASE_URL_APP is not set"); process.exit(1); }
-const probe = new pg.Pool({ connectionString: url, max: 1 });
+const probe = new pg.Pool(pgConfig(url, "DATABASE_URL_APP", { max: 1 }));
 const message = (await (async () => {
   const c = await probe.connect();
   try {
@@ -43,7 +43,7 @@ const rows: [string, number][] = [
   ["pipeline and persistence (after the response)", executed.trips],
   ["inbox (GET /api/inbox, uncached)", (await count(() => listInbox(visitor))).trips],
   ["304 revalidation (GET /api/runs/:id)", (await count(() => runVersion(id, visitor))).trips],
-  ["stored run, unconditional (GET /api/runs/:id)", (await count(async () => { await runVersion(id, visitor); await getRun(id); await listReviews(id, visitor); })).trips],
+  ["stored run, unconditional (GET /api/runs/:id)", (await count(async () => { await getRun(id, visitor); })).trips],
   ["live stream poll (one per open stream per tick)", (await count(() => pollRun(id, 0))).trips],
 ];
 console.log("| operation | round trips |\n|---|---|");

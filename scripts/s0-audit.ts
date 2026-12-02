@@ -11,6 +11,7 @@ import { guardText } from "../core/guard";
 import { formatInr } from "../core/money";
 import { rawEnv } from "../core/env";
 import type { Fact } from "../core/types";
+import { pgConfig } from "../db/tls.mjs";
 
 export interface AuditRun { id: string; route: string | null; segments: { type: string; text?: string; refId?: string; id?: string }[]; facts: Fact[] }
 export interface Lookups {
@@ -67,7 +68,7 @@ export async function auditRun(run: AuditRun, db: Lookups): Promise<string[]> {
 }
 
 export async function s0Audit(ownerUrl: string): Promise<{ runs: number; violations: string[] }> {
-  const c = new pg.Client({ connectionString: ownerUrl, connectionTimeoutMillis: 8000 });
+  const c = new pg.Client(pgConfig(ownerUrl, "DATABASE_URL_OWNER", { connectionTimeoutMillis: 8000 }));
   await c.connect();
   try {
     await c.query("BEGIN READ ONLY");

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { ORG_A, ORG_B, RES, uid } from "./ids";
+import { pgConfig } from "./tls.mjs";
 
 const INR = (rupees: number) => Math.round(rupees * 100); // integer paise
 type Lang = "English" | "Hinglish" | "Hindi" | "Telugu";
@@ -80,7 +81,7 @@ const MESSAGES: [keyof typeof RES, string, string | null, number][] = [
 ];
 
 export async function seed(ownerUrl: string): Promise<void> {
-  const c = new pg.Client({ connectionString: ownerUrl });
+  const c = new pg.Client(pgConfig(ownerUrl, "DATABASE_URL_OWNER"));
   await c.connect();
   try {
     await c.query("BEGIN");

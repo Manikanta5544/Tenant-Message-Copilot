@@ -7,6 +7,7 @@ import { closeAllPools } from "../db/client";
 import { RES, uid } from "../db/ids";
 import { createMessage, createRun, netHash, visitorHash } from "../db/runs";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 process.env.DATABASE_URL_APP = APP_URL;
 process.env.DEMO_AS_OF_DATE = "2026-11-19";
@@ -14,7 +15,7 @@ process.env.DEMO_DAILY_BUDGET_USD = "50";
 const seeded = (n: number) => uid("message", n);
 const run = (messageId: string, visitor: string | null, net: string | null = null) => createRun({ messageId, idempotencyKey: randomUUID(), provider: new MockProvider(), visitor, net });
 const rnd = () => Math.floor(Math.random() * 250);
-const owner = async <T>(fn: (c: pg.Client) => Promise<T>) => { const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect(); try { return await fn(c); } finally { await c.end(); } };
+const owner = async <T>(fn: (c: pg.Client) => Promise<T>) => { const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect(); try { return await fn(c); } finally { await c.end(); } };
 const reason = (o: PromiseSettledResult<unknown>) => (o.status === "rejected" ? (o.reason as { status?: number; extra?: { retry_after_s?: number } }) : null);
 
 describe("limit arithmetic (no database)", () => {

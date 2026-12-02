@@ -7,6 +7,7 @@ import { closeAllPools, queryOnce } from "../db/client";
 import { ORG_A, RES, uid } from "../db/ids";
 import { createMessage, createRun, visitorHash } from "../db/runs";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 process.env.DATABASE_URL_APP = APP_URL;
 process.env.DEMO_AS_OF_DATE = "2026-11-19";
@@ -37,7 +38,7 @@ describe.skipIf(!HAS_DB)("abuse limits (database)", () => {
   it("keeps a separate budget row per real date", async () => {
     await callCreateRun("2031-01-01", 5, 1);
     await callCreateRun("2031-01-02", 5, 2);
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     const r = await c.query("SELECT day::text, runs_used FROM budget_days WHERE day IN ('2031-01-01','2031-01-02') ORDER BY day"); await c.end();
     expect(r.rows.map((x) => x.runs_used)).toEqual([1, 1]);
   });
@@ -47,7 +48,7 @@ describe.skipIf(!HAS_DB)("abuse limits (database)", () => {
     const results = await Promise.allSettled(Array.from({ length: 20 }, (_, n) => callCreateRun(day, 7, n)));
     expect(results.filter((r) => r.status === "fulfilled").length).toBe(7);
     expect(results.filter((r) => r.status === "rejected" && (r.reason as { code?: string }).code === "P0429").length).toBe(13);
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     expect((await c.query("SELECT runs_used FROM budget_days WHERE day = $1", [day])).rows[0].runs_used).toBe(7);
     expect((await c.query("SELECT count(*)::int AS n FROM runs WHERE visitor_hash LIKE $1", [`cap-test-${day}-%`])).rows[0].n).toBe(7); await c.end();
   });
@@ -59,7 +60,7 @@ describe.skipIf(!HAS_DB)("abuse limits (database)", () => {
     delete process.env.RATE_LIMIT_PER_HOUR;
     expect(out.filter((o) => o.status === "fulfilled").length).toBe(3);
     expect(out.filter((o) => o.status === "rejected" && (o.reason as { status?: number }).status === 429).length).toBe(5);
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     expect((await c.query("SELECT count(*)::int AS n FROM runs WHERE visitor_hash = $1", [v])).rows[0].n).toBe(3); await c.end();
   });
 

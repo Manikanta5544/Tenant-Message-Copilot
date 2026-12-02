@@ -3,6 +3,7 @@
 // Validation is lazy (first use, not import) so `next build` works without secrets, and a bad production
 // config produces a readable error and a "not ready" state instead of a crash loop.
 import { z } from "zod";
+import { resolveTls } from "../db/tls.mjs";
 
 export type RawEnv = Record<string, string | undefined>;
 /** The only place the process environment is read. */
@@ -103,6 +104,12 @@ export function parseEnv(raw: RawEnv = rawEnv(), opts: { crossCheck?: boolean } 
     if (mode === "mock") problems.push("PROVIDER_MODE=mock is not allowed in production (decision D1): set PROVIDER_MODE=live");
     if (!e.VISITOR_SALT || e.VISITOR_SALT.length < 32 || WEAK_SALTS.has(e.VISITOR_SALT)) problems.push("VISITOR_SALT must be a random string of at least 32 characters in production (e.g. `openssl rand -hex 32`)");
     if (!e.DATABASE_URL_APP) problems.push("DATABASE_URL_APP is required in production (the pooled, restricted-role URL)");
+  }
+  // Every database URL must be one the application is willing to open (db/tls.mjs): remote hosts are reached over verified TLS only.
+  for (const name of ["DATABASE_URL_APP", "DATABASE_URL_OWNER", "DATABASE_URL_LISTEN"] as const) {
+    const url = e[name];
+    if (!url) continue;
+    try { resolveTls(url, name); } catch (err) { problems.push(err instanceof Error ? err.message : String(err)); }
   }
   if (problems.length) throw new EnvError(problems);
   return { ...e, PROVIDER_MODE: mode };

@@ -20,6 +20,7 @@ import { findResident, runMessage } from "./harness";
 import { CaseFile, type Case } from "./schema";
 import { gate, scoreCase, summarise, validity, type CaseResult } from "./score";
 import { sqlTruth } from "./truth";
+import { pgConfig } from "../db/tls.mjs";
 
 export type EvalMode = "live" | "replay" | "mock";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -59,7 +60,7 @@ export async function runEval(o: EvalOptions) {
       provider = recorder;
     }
   }
-  const owner = new pg.Client({ connectionString: o.ownerUrl });
+  const owner = new pg.Client(pgConfig(o.ownerUrl, "DATABASE_URL_OWNER"));
   await owner.connect();
   const results: CaseResult[] = [];
   try {

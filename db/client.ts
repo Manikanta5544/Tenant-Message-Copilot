@@ -4,6 +4,7 @@ import { getEnv } from "@/core/env";
 // Neon hosts use @neondatabase/serverless (Pool over WebSocket); any other host (local Postgres, CI)
 // uses node-postgres. The SQL path is identical.
 import pg from "pg";
+import { pgConfig } from "./tls.mjs";
 import { createSchemaGuard } from "@/core/schema-version";
 import { ConfigMissingError, DbUnavailableError, asDbUnavailable } from "@/core/db-errors";
 import { MIGRATIONS } from "./manifest";
@@ -44,12 +45,12 @@ async function makePool(url: string): Promise<PoolLike> {
     const neon = await import("@neondatabase/serverless");
     const ws = (await import("ws")).default;
     neon.neonConfig.webSocketConstructor = ws as unknown as typeof WebSocket;
-    const np = new neon.Pool({ connectionString: url, max: poolMax(), idleTimeoutMillis: IDLE_MS, statement_timeout: STATEMENT_MS, query_timeout: QUERY_TIMEOUT_MS, connectionTimeoutMillis: 5000 });
+    const np = new neon.Pool(pgConfig(url, "DATABASE_URL_APP", { max: poolMax(), idleTimeoutMillis: IDLE_MS, statement_timeout: STATEMENT_MS, query_timeout: QUERY_TIMEOUT_MS, connectionTimeoutMillis: 5000 }));
     np.on("error", (err: Error) => console.error("[db] idle client error", err.name));
     return np as unknown as PoolLike;
   }
   // Fail fast when the host is unreachable (default is to wait forever).
-  const pool = new pg.Pool({ connectionString: url, max: poolMax(), idleTimeoutMillis: IDLE_MS, statement_timeout: STATEMENT_MS, query_timeout: QUERY_TIMEOUT_MS, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool(pgConfig(url, "DATABASE_URL_APP", { max: poolMax(), idleTimeoutMillis: IDLE_MS, statement_timeout: STATEMENT_MS, query_timeout: QUERY_TIMEOUT_MS, keepAlive: true, keepAliveInitialDelayMillis: 10_000, connectionTimeoutMillis: 5000 }));
   // An idle client can error (server restart, Neon scale-to-zero). Unhandled, that event would crash the function instance.
   pool.on("error", (err) => console.error("[db] idle client error", err.name));
   return pool as unknown as PoolLike;

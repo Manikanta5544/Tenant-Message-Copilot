@@ -2,6 +2,7 @@
 // Run: npm run explain   (needs DATABASE_URL_APP and a migrated, seeded database; run a few runs first for realistic counts)
 import pg from "pg";
 import { DEMO_ORG_ID } from "../db/ids";
+import { pgConfig } from "../db/tls.mjs";
 
 const url = process.env.DATABASE_URL_APP;
 if (!url) { console.error("DATABASE_URL_APP is not set"); process.exit(1); }
@@ -21,7 +22,7 @@ async function plan(c: pg.PoolClient, sql: string, params: unknown[]) {
   return r.rows.map((x) => x["QUERY PLAN"] as string).join("\n");
 }
 
-const pool = new pg.Pool({ connectionString: url, max: 1 });
+const pool = new pg.Pool(pgConfig(url, "DATABASE_URL_APP", { max: 1 }));
 const c = await pool.connect();
 try {
   await c.query("BEGIN");

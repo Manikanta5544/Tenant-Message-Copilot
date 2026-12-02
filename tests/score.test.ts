@@ -11,6 +11,7 @@ import { gate, scoreCase, summarise } from "../evals/score";
 import { sqlTruth } from "../evals/truth";
 import fs from "node:fs";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const ASOF = "2026-11-19";
 const cases = CaseFile.parse(JSON.parse(fs.readFileSync(new URL("../evals/cases/critical.json", import.meta.url), "utf8")));
@@ -23,7 +24,7 @@ describe.skipIf(!HAS_DB)("scorer catches each S0 class", () => {
     const c = byId(id);
     const { output, events } = await runMessage({ appUrl: APP_URL!, ownerUrl: OWNER_URL!, provider: new MockProvider(), unit: c.unit, message: c.message, asOf: ASOF });
     const o = clone(output); mutate(o);
-    const owner = new pg.Client({ connectionString: OWNER_URL }); await owner.connect();
+    const owner = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await owner.connect();
     try { return await scoreCase(c, (await findResident(OWNER_URL!, c.unit)).id, o, events, sqlTruth(owner, ORG_A, ASOF), 5); } finally { await owner.end(); }
   };
   const codes = (f: { severity: string; code: string }[], sev = "S0") => f.filter((x) => x.severity === sev).map((x) => x.code);

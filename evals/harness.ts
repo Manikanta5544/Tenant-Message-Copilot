@@ -6,12 +6,13 @@ import type { LLMProvider } from "@/core/provider";
 import type { Language } from "@/core/types";
 import { makeScopedStore } from "@/db/store";
 import { ORG_A, ORG_B } from "@/db/ids";
+import { pgConfig } from "../db/tls.mjs";
 
 export interface Resident { id: string; unit: string; name: string; language: Language; org: string }
 const orgId = (o: "A" | "B") => (o === "A" ? ORG_A : ORG_B);
 
 export async function findResident(ownerUrl: string, unit: string, org: "A" | "B" = "A"): Promise<Resident> {
-  const c = new pg.Client({ connectionString: ownerUrl });
+  const c = new pg.Client(pgConfig(ownerUrl, "DATABASE_URL_OWNER"));
   await c.connect();
   try {
     const r = await c.query("SELECT id, unit, name, preferred_language FROM residents WHERE unit = $1 AND organization_id = $2", [unit, orgId(org)]);

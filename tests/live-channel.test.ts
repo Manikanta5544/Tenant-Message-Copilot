@@ -9,6 +9,7 @@ import { LiveHub } from "../db/live";
 import { createMessage, createRun, getRun, listInbox, listResidents, visitorHash, type InboxRow } from "../db/runs";
 import { inboxEventStream, runEventStream } from "../app/server/sse";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 process.env.DATABASE_URL_APP = APP_URL;
 process.env.DEMO_AS_OF_DATE = "2026-11-19";
@@ -109,7 +110,7 @@ describe.skipIf(!HAS_DB)("change notifications (database)", () => {
     const hub = new LiveHub(() => APP_URL!); const got: string[] = [];
     const off = hub.subscribe("tmc_inbox", null, (p) => got.push(p));
     await vi.waitFor(() => expect(hub.state()).toBe("live"), { timeout: 5000 });
-    const owner = new pg.Client({ connectionString: OWNER_URL }); await owner.connect();
+    const owner = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await owner.connect();
     await owner.query("BEGIN");
     await owner.query("SELECT pg_notify('tmc_inbox', 'should-not-arrive')");
     await owner.query("ROLLBACK"); await owner.end();

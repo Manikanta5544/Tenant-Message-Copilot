@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { pgConfig } from "./tls.mjs";
 import { classifyDbError, hostPortOf } from "@/core/db-errors";
 import { missingMigrations, SCHEMA_HINT } from "@/core/schema-version";
 import { MIGRATIONS } from "./manifest";
@@ -39,8 +40,8 @@ export function nodeCheck(version = process.versions.node): Check {
     : { id: "node", label: "Node.js", status: "fail", detail: `v${version} is too old: Node 22 or newer is required (the scripts use --env-file-if-exists)`, fix: same("winget install OpenJS.NodeJS.LTS   (or install Node 22+ from nodejs.org)") };
 }
 
-async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
-  const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 4000 });
+async function withClient<T>(url: string, variable: string, fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client(pgConfig(url, variable, { connectionTimeoutMillis: 4000 }));
   await c.connect();
   try { return await fn(c); } finally { await c.end().catch(() => {}); }
 }
@@ -59,7 +60,7 @@ export async function runChecks(raw: Raw = rawEnv(), opts: { cwd?: string; live?
   const url = owner ?? app!;
   const hp = hostPortOf(url);
   let reachable = false;
-  try { await withClient(url, (c) => c.query("SELECT 1")); reachable = true; out.push({ id: "db", label: "Database reachable", status: "ok", detail: `${hp.host}:${hp.port}` }); }
+  try { await withClient(url, owner ? "DATABASE_URL_OWNER" : "DATABASE_URL_APP", (c) => c.query("SELECT 1")); reachable = true; out.push({ id: "db", label: "Database reachable", status: "ok", detail: `${hp.host}:${hp.port}` }); }
   catch (e) {
     const i = classifyDbError(e, url);
     out.push({ id: "db", label: "Database reachable", status: "fail", detail: `${i.kind.replace("_", " ")} at ${hp.host}:${hp.port}. ${i.hint}`, fix: i.kind === "unreachable" ? PG_START : i.kind === "auth_failed" ? MIGRATE_SEED_BASH : i.kind === "database_missing" ? same("createdb copilot") : undefined });
@@ -67,7 +68,7 @@ export async function runChecks(raw: Raw = rawEnv(), opts: { cwd?: string; live?
   if (!reachable) { for (const [id, l] of [["app-role", "App role can log in"], ["migrations", "Migrations current"], ["baselines", "Baseline drafts present"]] as const) out.push(skip(id, l, "needs a reachable database")); return out; }
 
   if (app) {
-    try { await withClient(app, (c) => c.query("SELECT 1")); out.push({ id: "app-role", label: "App role can log in", status: "ok", detail: `copilot_app at ${hostPortOf(app).host}:${hostPortOf(app).port}` }); }
+    try { await withClient(app, "DATABASE_URL_APP", (c) => c.query("SELECT 1")); out.push({ id: "app-role", label: "App role can log in", status: "ok", detail: `copilot_app at ${hostPortOf(app).host}:${hostPortOf(app).port}` }); }
     catch (e) {
       const i = classifyDbError(e, app);
       out.push({ id: "app-role", label: "App role can log in", status: "fail", detail: i.kind === "auth_failed" ? "the copilot_app login failed. It is created by npm run migrate; its password must equal APP_ROLE_PASSWORD and the password in DATABASE_URL_APP. On Neon use the pooled URL for DATABASE_URL_APP and the direct URL for DATABASE_URL_OWNER" : i.hint, fix: MIGRATE_SEED_BASH });
@@ -75,7 +76,7 @@ export async function runChecks(raw: Raw = rawEnv(), opts: { cwd?: string; live?
   } else out.push(skip("app-role", "App role can log in", "DATABASE_URL_APP is not set"));
 
   try {
-    await withClient(url, async (c) => {
+    await withClient(url, owner ? "DATABASE_URL_OWNER" : "DATABASE_URL_APP", async (c) => {
       let applied: string[] = [];
       try { applied = (await c.query("SELECT version FROM schema_migrations")).rows.map((r) => r.version as string); } catch { /* no table yet */ }
       const m = missingMigrations(applied, MIGRATIONS);

@@ -7,6 +7,7 @@ import { budgetState, dbBudget } from "../db/budget";
 import { closeAllPools } from "../db/client";
 import { ORG_A } from "../db/ids";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const DAY = "2030-02-02";
 // A live provider on the default Groq models, with every model call delegated to the mock so no network is needed.
@@ -25,7 +26,7 @@ describe("live-provider money", () => {
 describe.skipIf(!HAS_DB)("the daily budget depletes with a live-priced provider", () => {
   afterAll(closeAllPools);
   beforeEach(async () => {
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     await c.query("DELETE FROM budget_days WHERE day = $1", [DAY]); await c.end();
   });
   it("runs spend recorded cost, then the next run gets the existing budget_exhausted response", async () => {

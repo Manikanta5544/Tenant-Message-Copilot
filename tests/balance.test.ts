@@ -6,6 +6,7 @@ import { appUrl as _unused, closeAllPools, withScope } from "../db/client";
 import { ORG_A, ORG_B, RES, uid } from "../db/ids";
 import { makeStore } from "../db/store";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 void _unused;
 const ASOF = "2026-11-19";
@@ -117,7 +118,7 @@ describe.skipIf(!HAS_DB)("lease versions and clause retrieval", () => {
 
 describe.skipIf(!HAS_DB)("database constraints (owner connection)", () => {
   let c: pg.Client;
-  beforeAll(async () => { c = new pg.Client({ connectionString: OWNER_URL }); await c.connect(); });
+  beforeAll(async () => { c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect(); });
   afterAll(async () => { await c.end(); });
   const fails = async (sql: string, params: unknown[] = []) => {
     await c.query("BEGIN");

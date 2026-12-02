@@ -6,6 +6,7 @@ import { closeAllPools } from "../db/client";
 import { ORG_A, RES, uid } from "../db/ids";
 import { HttpError, createMessage, createRun, getRun, listInbox, recentRunCount, startRun, visitorHash } from "../db/runs";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 process.env.DATABASE_URL_APP = APP_URL;
 process.env.DEMO_AS_OF_DATE = "2026-11-19";
@@ -52,7 +53,7 @@ describe.skipIf(!HAS_DB)("run service", () => {
     expect(got.run.resident.unit).toBe("202");
     expect(got.run.route).toBe("escalate_only");
     expect(JSON.stringify(got)).not.toMatch(/17,350|1735000|Sunita|UPI-S302/);
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     const r = await c.query("SELECT resident_id FROM runs WHERE id = $1", [runId]); await c.end();
     expect(r.rows[0].resident_id).toBe(RES.vikram);
   });
@@ -62,7 +63,7 @@ describe.skipIf(!HAS_DB)("run service", () => {
     const id = await createMessage(RES.sunita, "What is my grace period?", v);
     expect((await listInbox(v)).some((m) => m.message_id === id && m.source === "live")).toBe(true);
     expect((await listInbox(visitorHash("203.0.113.78"))).some((m) => m.message_id === id)).toBe(false); // other visitors never see it
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     await expect(createMessage(RES.rohan, "from the other organisation")).rejects.toMatchObject({ status: 404 });
     expect((await c.query("SELECT count(*)::int AS n FROM messages WHERE text = 'from the other organisation'")).rows[0].n).toBe(0);
     await c.end();
@@ -79,7 +80,7 @@ describe.skipIf(!HAS_DB)("run service", () => {
   });
 
   it("marks an unfinished run failed on the next read once it is stale, and leaves a fresh one alone", async () => {
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     const mk = async (ageSeconds: number, visitor: string) => {
       const id = randomUUID();
       await c.query(`INSERT INTO runs (id, organization_id, resident_id, message_id, prompt_version, mode, status, idempotency_key, visitor_hash, created_at)
@@ -94,7 +95,7 @@ describe.skipIf(!HAS_DB)("run service", () => {
 
   it("trace payloads are redacted on read", async () => {
     const { runId } = await run(msg(1));
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     await c.query(`UPDATE trace_events SET payload = '{"prompt":"SECRET PROMPT","reasoning":"thoughts","ok":"sk-ant-abc123 visible?"}' WHERE run_id = $1 AND seq = 1`, [runId]).catch(async () => {
       // trace_events has no UPDATE grant for the app role, but the owner may update it
     });
@@ -143,7 +144,7 @@ describe.skipIf(!HAS_DB)("run service: key reuse while another run is in flight"
     await createRun({ messageId: msg(2), idempotencyKey: keyA, provider: provider(), visitor });
     await createRun({ messageId: msg(3), idempotencyKey: randomUUID(), provider: provider(), visitor }); // B in flight, never executed
     await expect(createRun({ messageId: msg(3), idempotencyKey: keyA, provider: provider(), visitor })).rejects.toMatchObject({ status: 409 });
-    const owner = new pg.Client({ connectionString: OWNER_URL }); await owner.connect();
+    const owner = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await owner.connect();
     await owner.query(`UPDATE runs SET status='failed', finished_at=now() WHERE visitor_hash=$1`, [visitor]); await owner.end();
   });
 });

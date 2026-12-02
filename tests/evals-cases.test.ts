@@ -5,6 +5,7 @@ import { ORG_A, ORG_B } from "../db/ids";
 import { resolveValue } from "../evals/expectations";
 import { CaseFile, type Value } from "../evals/schema";
 import { HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const raw = JSON.parse(fs.readFileSync(new URL("../evals/cases/critical.json", import.meta.url), "utf8"));
 const parsed = CaseFile.safeParse(raw);
@@ -38,7 +39,7 @@ describe("critical golden cases (defined before any prompt exists)", () => {
   });
 
   it.skipIf(!HAS_DB)("every SQL reference resolves against the seed, and the headline figures are what the spec says", async () => {
-    const c = new pg.Client({ connectionString: OWNER_URL });
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER"));
     await c.connect();
     try {
       const refs: Value[] = cases.flatMap((k) => [...k.expect.required_facts.flatMap((f) => (f.value_paise !== undefined ? [f.value_paise] : [])), ...k.expect.forbidden.values_paise]);

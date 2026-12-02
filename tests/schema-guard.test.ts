@@ -17,6 +17,7 @@ import { SchemaOutOfDateError, createSchemaGuard, missingMigrations } from "../c
 import { logError, safeErrorMessage } from "../core/log";
 import { readProblem } from "../app/lib/problem";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 describe("schema version (pure)", () => {
   it("lists exactly the migrations the database lacks", () => {
@@ -86,11 +87,11 @@ describe.skipIf(!HAS_DB)("upgrade path: DB at 0006 -> new code -> migrate + seed
   const saved = { app: process.env.DATABASE_URL_APP, owner: process.env.DATABASE_URL_OWNER };
 
   beforeAll(async () => {
-    const admin = new pg.Client({ connectionString: OWNER_URL }); await admin.connect();
+    const admin = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await admin.connect();
     try { await admin.query(`CREATE DATABASE ${dbName}`); } catch { canCreate = false; } finally { await admin.end(); }
     if (!canCreate) return;
     ownerU = swap(OWNER_URL!); appU = swap(APP_URL!);
-    const c = new pg.Client({ connectionString: ownerU }); await c.connect();
+    const c = new pg.Client(pgConfig(ownerU, "TEST_DATABASE_URL_OWNER")); await c.connect();
     const dir = path.join(import.meta.dirname, "..", "db", "migrations");
     await c.query("CREATE TABLE schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
     for (const f of MIGRATIONS.slice(0, 6)) { await c.query(fs.readFileSync(path.join(dir, f), "utf8")); await c.query("INSERT INTO schema_migrations(version) VALUES ($1)", [f]); }
@@ -104,7 +105,7 @@ describe.skipIf(!HAS_DB)("upgrade path: DB at 0006 -> new code -> migrate + seed
     process.env.DATABASE_URL_APP = saved.app; process.env.DATABASE_URL_OWNER = saved.owner;
     // Best-effort cleanup: the app role's pooled connections may take a moment to close, and an owner cannot terminate another role's
     // sessions, so retry a plain DROP (not FORCE) instead of failing the suite on teardown.
-    const admin = new pg.Client({ connectionString: OWNER_URL }); await admin.connect();
+    const admin = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await admin.connect();
     for (let i = 0; i < 20; i++) {
       try { await admin.query(`DROP DATABASE IF EXISTS ${dbName}`); break; } catch { await new Promise((r) => setTimeout(r, 250)); }
     }

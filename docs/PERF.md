@@ -410,3 +410,16 @@ Only the run-to-done row at 1 to 10 visitors moved beyond variation (293 to 42 m
 1,000 inbox streams held for 5 minutes (`npm run streams -- --n 1000 --seconds 300 --write-every 5`, 1,000 different clients, one message written every 5 s, two cores shared with the generator): 0 streams refused; 5,000 stream opens in total because each stream is closed by the server every 70 s and reopened; `/api/health` answered in 2 to 18 ms throughout; the server held 1,034 to 1,040 file descriptors; Postgres connections of the application role 5 to 11 (one of them the listener) and pool waiters 0; server CPU 6 to 11 % with brief 24 to 29 % peaks when streams recycled. Resident memory rose from 314 MB to 613 MB in the first 140 s and then to 632 MB by 300 s, so it was not flat over the window; it was not measured beyond 5 minutes, and whether it stays level is unverified. All streams and subscriptions were released within 5.2 s of the clients closing, and the listener connection closed with them.
 
 Client memory (4 minutes, 120 live row updates, two stream reconnects, page forced to collect before each sample): JS heap 3.7 to 4.0 MB, DOM nodes 471 to 472. A 30-minute run was not made.
+
+## Build workers (`npm run build`, seconds, three runs each, 2-core host, Node 22.23, Next 16)
+
+| workers | cold cache | warm cache |
+|---|---|---|
+| default (one on this host) | 10.1 | 2.4 |
+| 1 | 10.0, 10.1, 9.7 | 2.4, 2.5, 2.5 |
+| 4 | 10.2, 10.3, 10.5 | 2.8, 2.9, 2.9 |
+| 21 (forced) | 12.2, 12.9, 13.2 | 5.2, 5.2, 5.2 |
+
+The default is not slower than a small fixed count here, so nothing is capped. Forcing 21 workers is slower, which is consistent with the slow "Collecting page data" seen on a 22-thread machine, but that machine was not available: the default there is unmeasured.
+
+`npm run roundtrips` measured the stored-run read as three calls (a version check, the run and a separate review read) and printed 12; the route makes the one `getRun` call, which carries the reviews, so it now measures that call: 3, as above. No other count changed (1 / 20 / 3 / 3 / 3).

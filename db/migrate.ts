@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { MIGRATIONS } from "./manifest";
+import { pgConfig } from "./tls.mjs";
 
 export async function migrate(ownerUrl: string, appRolePassword?: string): Promise<string[]> {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations");
@@ -12,7 +13,7 @@ export async function migrate(ownerUrl: string, appRolePassword?: string): Promi
   if (JSON.stringify(onDisk) !== JSON.stringify([...MIGRATIONS])) {
     throw new Error(`db/manifest.ts does not match db/migrations: ${onDisk.join(",")}`);
   }
-  const client = new pg.Client({ connectionString: ownerUrl });
+  const client = new pg.Client(pgConfig(ownerUrl, "DATABASE_URL_OWNER"));
   await client.connect();
   const applied: string[] = [];
   try {

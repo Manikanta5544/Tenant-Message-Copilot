@@ -8,6 +8,7 @@ import { listReviews, recordReview } from "../db/review";
 import { HttpError, getRun, listInbox, startRun, visitorHash } from "../db/runs";
 import { checkEditedText } from "../core/review";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 process.env.DATABASE_URL_APP = APP_URL;
 process.env.DEMO_AS_OF_DATE = "2026-11-19";
@@ -36,7 +37,7 @@ describe.skipIf(!HAS_DB)("D3 visitor-scoped demo state", () => {
     const A = fresh(), B = fresh();
     // Other test files create visitor-less runs and never execute them; such a leftover 'running' row would make single flight join it
     // instead of creating our baseline. Close any before we start.
-    const o = new pg.Client({ connectionString: OWNER_URL }); await o.connect();
+    const o = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await o.connect();
     await o.query(`UPDATE runs SET status='failed', finished_at=now() WHERE message_id=$1 AND visitor_hash IS NULL AND status='running'`, [msg]); await o.end();
     const baseline = await run(null);                 // the shared baseline (as `npm run seed` creates)
     await settled(baseline.runId);
@@ -48,7 +49,7 @@ describe.skipIf(!HAS_DB)("D3 visitor-scoped demo state", () => {
     expect((await rowFor(B)).run!.id).toBe(baseline.runId);
 
     // A's run fails (owner connection: the function was cut off, say).
-    const owner = new pg.Client({ connectionString: OWNER_URL }); await owner.connect();
+    const owner = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await owner.connect();
     await owner.query(`UPDATE runs SET status = 'failed' WHERE id = $1`, [mine.runId]); await owner.end();
     const a = await rowFor(A), b = await rowFor(B), anon = await rowFor(null);
     expect(a.run!.status).toBe("failed");
@@ -145,7 +146,7 @@ describe.skipIf(!HAS_DB)("D4 review actions", () => {
     const runId = await completed();
     await recordReview({ runId, visitor: V, action: "approved", idempotencyKey: randomUUID() });
     for (const url of [APP_URL!, OWNER_URL!]) {
-      const c = new pg.Client({ connectionString: url }); await c.connect();
+      const c = new pg.Client(pgConfig(url, "TEST_DATABASE_URL_APP")); await c.connect();
       await c.query("SELECT set_config('app.org_id', $1, false), set_config('app.resident_id', $2, false)", [uid("org", 1), uid("resident", 101)]);
       await expect(c.query(`UPDATE review_actions SET action = 'approved'`)).rejects.toThrow(/permission denied|append-only/);
       await expect(c.query(`DELETE FROM review_actions`)).rejects.toThrow(/permission denied|append-only/);
@@ -156,7 +157,7 @@ describe.skipIf(!HAS_DB)("D4 review actions", () => {
   it("RLS hides another resident's review actions", async () => {
     const runId = await completed();
     await recordReview({ runId, visitor: V, action: "approved", idempotencyKey: randomUUID() });
-    const c = new pg.Client({ connectionString: APP_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(APP_URL!, "TEST_DATABASE_URL_APP")); await c.connect();
     await c.query("SELECT set_config('app.org_id', $1, false), set_config('app.resident_id', $2, false)", [uid("org", 1), uid("resident", 102)]);
     expect((await c.query(`SELECT * FROM review_actions`)).rowCount).toBe(0);
     await c.end();

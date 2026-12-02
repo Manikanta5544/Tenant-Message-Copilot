@@ -74,7 +74,7 @@ out.push(`\nResponses: ${total}; status codes ${JSON.stringify(codes)}; 5xx ${c5
 if (after) out.push(`Pool wait (server): p50 ${after.pool?.wait_p50_ms} ms, p95 ${after.pool?.wait_p95_ms} ms, max ${after.pool?.wait_max_ms} ms (pool size ${after.pool?.max}). Model calls busy: ${after.provider?.busy_1h}. Streams open after: ${after.limits?.streams_open}.`);
 const rss1 = rssMb(); if (rss0 !== null) out.push(`Server memory (RSS): ${rss0.toFixed(0)} MB before, ${rss1?.toFixed(0)} MB after.`);
 if (process.env.DATABASE_URL_OWNER) {
-  const { default: pg } = await import("pg"); const c = new pg.Client({ connectionString: process.env.DATABASE_URL_OWNER }); await c.connect();
+  const { default: pg } = await import("pg"); const { pgConfig } = await import("../db/tls.mjs"); const c = new pg.Client(pgConfig(process.env.DATABASE_URL_OWNER, "DATABASE_URL_OWNER")); await c.connect();
   const q = async () => Number((await c.query("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")).rows[0].count);
   const a = await q(); await new Promise((r) => setTimeout(r, 12_000)); const b = await q(); await c.end();
   out.push(`Postgres connections for this database: ${a} right after, ${b} after 12 s idle (pool idle timeout 10 s).`);

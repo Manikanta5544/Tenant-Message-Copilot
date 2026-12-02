@@ -99,6 +99,7 @@ Measured so far (mock only, tests the application, not model quality): tier 1, 2
 
 ## Real-time, load and performance
 
+- Database connections to any non-loopback host always verify the certificate chain and host name (`db/tls.mjs`); `npm run doctor` shows the effective mode per URL.
 - Live updates use Server-Sent Events: `GET /api/runs/:id/events` for a run and `GET /api/inbox/events` for the inbox, which updates rows in place across tabs and instances. Each instance holds one Postgres connection with `LISTEN` and fans notifications out to its streams, so open streams add no per-stream polling. Without a direct connection (a pooled `DATABASE_URL_APP` and no `DATABASE_URL_LISTEN`) the streams poll instead and the footer says so. The inbox falls back to polling every 3 s when the stream cap is reached. Caps: `SSE_MAX_PER_IP`, `SSE_MAX_GLOBAL`. `npm run e2e:live` checks cross-browser delivery; `npm run streams -- --n 1000 --seconds 300 --pid <server pid>` holds many streams open and samples the server.
 - Model calls are limited per instance (`LLM_MAX_CONCURRENCY`, `LLM_QUEUE_WAIT_MS`); beyond that the draft falls back visibly as "busy".
 - `/system` shows runs, latency by stage, retry rate, provider headroom, budget and limits.

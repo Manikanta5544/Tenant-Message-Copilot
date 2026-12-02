@@ -4,12 +4,13 @@ import { budgetState, dbBudget } from "../db/budget";
 import { closeAllPools } from "../db/client";
 import { ORG_A } from "../db/ids";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const DAY = "2030-01-01";
 describe.skipIf(!HAS_DB)("atomic daily budget", () => {
   afterAll(closeAllPools);
   beforeEach(async () => {
-    const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER")); await c.connect();
     await c.query("DELETE FROM budget_days WHERE day = $1", [DAY]); await c.end();
   });
   const mk = (cap: number) => dbBudget(APP_URL!, ORG_A, DAY, cap);

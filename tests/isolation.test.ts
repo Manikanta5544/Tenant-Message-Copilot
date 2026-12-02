@@ -6,6 +6,7 @@ import { closeAllPools, withScope, type Queryable } from "../db/client";
 import { ORG_A, ORG_B, RES, uid } from "../db/ids";
 import { makeStore } from "../db/store";
 import { APP_URL, HAS_DB, OWNER_URL } from "./helpers";
+import { pgConfig } from "../db/tls.mjs";
 
 const neonUrl = process.env.DATABASE_URL_APP && /\.neon\.tech/.test(process.env.DATABASE_URL_APP) ? process.env.DATABASE_URL_APP : undefined;
 const TARGETS: [string, string | undefined][] = [["local postgres", HAS_DB ? APP_URL : undefined], ["neon pooled connection", neonUrl]];
@@ -67,7 +68,7 @@ for (const [label, url] of TARGETS) {
     });
 
     it("the transaction-local scope does not leak to the next statement or the next transaction on a pooled connection", async () => {
-      const raw = new pg.Pool({ connectionString: url, max: 1 }); // one physical connection, reused
+      const raw = new pg.Pool(pgConfig(url!, "TEST_DATABASE_URL_APP", { max: 1 })); // one physical connection, reused
       try {
         const c = await raw.connect();
         await c.query("BEGIN");
@@ -118,7 +119,7 @@ for (const [label, url] of TARGETS) {
 
 describe.skipIf(!HAS_DB)("row level security is forced for table owners too", () => {
   it("every table has RLS enabled and forced", async () => {
-    const c = new pg.Client({ connectionString: OWNER_URL });
+    const c = new pg.Client(pgConfig(OWNER_URL!, "TEST_DATABASE_URL_OWNER"));
     await c.connect();
     const r = await c.query(`SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname <> 'schema_migrations'`);
     await c.end();
