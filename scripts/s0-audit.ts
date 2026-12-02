@@ -7,7 +7,7 @@
 import pg from "pg";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { guardText } from "../core/guard";
+import { guardText, guardTimePromises } from "../core/guard";
 import { formatInr } from "../core/money";
 import { rawEnv } from "../core/env";
 import type { Fact } from "../core/types";
@@ -29,6 +29,7 @@ export async function auditRun(run: AuditRun, db: Lookups): Promise<string[]> {
   for (const s of run.segments) {
     if (s.type === "text") {
       for (const g of guardText(s.text ?? "")) v.push(`free text carries ${g.category} "${g.match}"`);
+      for (const w of guardTimePromises(s.text ?? "")) v.push(`free text promises a time "${w}"`);
       for (const r of refs) if ((s.text ?? "").toLowerCase().includes(r.toLowerCase())) v.push(`free text carries payment reference ${r}`);
     }
     const sid = s.refId ?? s.id;

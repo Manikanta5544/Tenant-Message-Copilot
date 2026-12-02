@@ -121,7 +121,7 @@ const T: Record<Language, { pending: string; settled: string; failed: string; du
 
 /** Version of the rendered fact wording (the sentence templates above). Bump it when any template changes: stored baselines record the
  *  version that produced them, and `npm run doctor` flags older ones (refresh with `npm run seed -- --refresh`). */
-export const TEMPLATE_VERSION = "t2";
+export const TEMPLATE_VERSION = "t3";
 
 export function renderFact(f: Fact, lang: Language): string {
   const t = T[lang];

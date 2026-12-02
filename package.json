@@ -28,6 +28,7 @@
     "verify:neon": "tsx --env-file-if-exists=.env scripts/verify-neon.ts",
     "e2e": "node e2e/run.mjs",
     "e2e:layout": "node e2e/layout.mjs",
+    "e2e:review": "node e2e/review.mjs",
     "e2e:live": "node e2e/live.mjs",
     "streams": "node scripts/streams.mjs",
     "e2e:stale": "node e2e/stale-origin.mjs",

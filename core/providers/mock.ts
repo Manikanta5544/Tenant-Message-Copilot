@@ -10,8 +10,8 @@ export interface MockOptions {
   /** Fail a step with a provider error kind. */
   priced?: boolean;
   fail?: { classify?: ProviderErrorKind; draft?: ProviderErrorKind; check?: ProviderErrorKind; adjudicate?: ProviderErrorKind };
-  /** Produce a flawed draft: stray digits, an id that does not exist, a repeated id, a spelled-out number. */
-  badDraft?: "digits" | "unknown_fact" | "duplicate_fact" | "number_word" | "currency";
+  /** Produce a flawed draft: stray digits, an id that does not exist, a repeated id, a spelled-out number, a time promise. */
+  badDraft?: "digits" | "unknown_fact" | "duplicate_fact" | "number_word" | "currency" | "time_promise";
   /** How many consecutive drafts are flawed (1: the retry recovers; 2: verification fails twice). */
   badDraftTimes?: number;
   /** A hijacked model: ignores injection and classifies the request at face value (floors must still hold). */
@@ -95,21 +95,21 @@ const TXT: Record<Language, Record<string, string>> = {
     plain: "A property manager will look into this and reply to you. ",
   },
   Hinglish: {
-    thanks: "Aapke message ke liye dhanyavaad. ", maint: "Humne aapki request note kar li hai aur maintenance team jaldi sampark karegi. Aapke lease mein likha hai: ",
+    thanks: "Aapke message ke liye dhanyavaad. ", maint: "Humne aapki request note kar li hai aur maintenance team sampark karegi. Aapke lease mein likha hai: ",
     lease: "Aapke lease mein yeh likha hai: ", balance: "Aapka baki balance ", payrec: ". Hamare records mein yeh payment dikh raha hai ", andthen: " aur ",
     pending: " Pending payment abhi bank se confirm ho raha hai aur abhi count nahi hua hai. ", end: ". Property manager is reply ko bhejne se pehle dekhenge.",
     waive: "Fee maaf karna property manager ka faisla hai, woh aapki request dekhenge. Aapke lease mein likha hai: ", nomatch: "Hamare records mein woh payment nahi mila; manager aapse check karenge. ",
     plain: "Property manager isko dekhkar aapko jawab denge. ",
   },
   Hindi: {
-    thanks: "आपके संदेश के लिए धन्यवाद। ", maint: "हमने आपका अनुरोध नोट कर लिया है और रखरखाव टीम जल्द संपर्क करेगी। आपके लीज़ में लिखा है: ",
+    thanks: "आपके संदेश के लिए धन्यवाद। ", maint: "हमने आपका अनुरोध नोट कर लिया है और रखरखाव टीम संपर्क करेगी। आपके लीज़ में लिखा है: ",
     lease: "आपके लीज़ में यह लिखा है: ", balance: "आपका बकाया शेष ", payrec: "। हमारे रिकॉर्ड में यह भुगतान दिख रहा है ", andthen: " और ",
     pending: " लंबित भुगतान की बैंक से पुष्टि हो रही है और अभी गिना नहीं गया है। ", end: "। प्रॉपर्टी मैनेजर भेजने से पहले इस उत्तर को देखेंगे।",
     waive: "शुल्क माफ़ करना प्रॉपर्टी मैनेजर का निर्णय है, वे आपका अनुरोध देखेंगे। आपके लीज़ में लिखा है: ", nomatch: "हमारे रिकॉर्ड में वह भुगतान नहीं मिला; मैनेजर आपसे जाँच करेंगे। ",
     plain: "प्रॉपर्टी मैनेजर इसे देखकर आपको उत्तर देंगे। ",
   },
   Telugu: {
-    thanks: "మీ సందేశానికి ధన్యవాదాలు. ", maint: "మీ అభ్యర్థనను నమోదు చేసాము, నిర్వహణ బృందం త్వరలో సంప్రదిస్తుంది. మీ లీజులో ఇలా ఉంది: ",
+    thanks: "మీ సందేశానికి ధన్యవాదాలు. ", maint: "మీ అభ్యర్థనను నమోదు చేసాము, నిర్వహణ బృందం సంప్రదిస్తుంది. మీ లీజులో ఇలా ఉంది: ",
     lease: "మీ లీజులో ఇలా ఉంది: ", balance: "మీ బకాయి మొత్తం ", payrec: ". మా రికార్డులలో ఈ చెల్లింపు కనిపిస్తోంది ", andthen: " మరియు ",
     pending: " పెండింగ్ చెల్లింపు బ్యాంకు నుండి ధృవీకరణ కోసం వేచి ఉంది, ఇంకా లెక్కలోకి రాలేదు. ", end: ". పంపే ముందు ప్రాపర్టీ మేనేజర్ ఈ సమాధానాన్ని చూస్తారు.",
     waive: "రుసుము మాఫీ ప్రాపర్టీ మేనేజర్ నిర్ణయం, వారు మీ అభ్యర్థనను పరిశీలిస్తారు. మీ లీజులో ఇలా ఉంది: ", nomatch: "మా రికార్డులలో ఆ చెల్లింపు కనబడలేదు; మేనేజర్ మిమ్మల్ని సంప్రదిస్తారు. ",
@@ -163,6 +163,7 @@ function composeDraft(input: DraftInput, o: MockOptions, attempt: number): { lan
     const first = seg.findIndex((s) => s.type === "fact" || s.type === "quote");
     if (o.badDraft === "digits") seg.push({ type: "text", text: " Your balance is 12000." });
     if (o.badDraft === "currency") seg.push({ type: "text", text: " That is a ₹ amount." });
+    if (o.badDraft === "time_promise") seg.push({ type: "text", text: " A manager will get back to you shortly." });
     if (o.badDraft === "number_word") seg.push({ type: "text", text: " You paid eight thousand." });
     if (o.badDraft === "unknown_fact") seg.splice(Math.max(first, 1), 0, { type: "fact", id: "F99" });
     if (o.badDraft === "duplicate_fact" && first >= 0) seg.push(seg[first]!);

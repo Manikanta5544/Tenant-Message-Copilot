@@ -1,7 +1,7 @@
 // Verification layers 1 to 3 (schema, evidence, exactness). Layers 4 to 6 live in the pipeline's
 // router and abstention modules. A failure at any layer can lower trust in a draft; none can raise it.
 import { DraftSchema, clauseAppliesOn, kindsIn, type Draft } from "./facts";
-import { guardText } from "./guard";
+import { guardText, guardTimePromises } from "./guard";
 import type { EvidenceBundle, FactKind, IsoDate } from "./types";
 
 export type LayerEffect = "none" | "retry" | "block";
@@ -65,6 +65,9 @@ export function layer3Exactness(draft: Draft, bundle: EvidenceBundle): LayerResu
   draft.segments.forEach((s, i) => {
     if (s.type !== "text") return;
     for (const v of guardText(s.text)) guardIssues.push(`text segment ${i} contains a ${v.category.replace("_", " ")} ("${v.match}")`);
+    // Only evidence may state a time. Rendered quotes and facts are separate segments, so a clause's own notice period is unaffected.
+    const promised = guardTimePromises(s.text);
+    if (promised.length) guardIssues.push(`text segment ${i} makes a time commitment (${promised.map((w) => `"${w}"`).join(", ")}) that no evidence states: remove it and say a manager will follow up`);
   });
   issues.push(...guardIssues);
   if (!issues.length) return pass(3, "exactness");

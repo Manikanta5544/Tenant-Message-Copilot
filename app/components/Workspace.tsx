@@ -26,7 +26,7 @@ import { Tabs } from "./ui/Tabs";
 type Tab = "draft" | "verification" | "trace";
 type ReviewFn = (runId: string, a: { action: DecisionKind; edited_text?: string }) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
-const MODE_WORD: Record<string, string> = { live: "Live model", replay: "Replayed model responses", mock: "Mock run, not a real model", fallback: "Standard reply", template: "Standard reply" };
+const MODE_WORD: Record<string, string> = { live: "Recorded live run", replay: "Replayed model responses", mock: "Mock run, not a real model", fallback: "Standard reply", template: "Standard reply" };
 const DOCKED = "(min-width: 1360px)";
 
 /** Detail pane. Data fetching lives in Workbench; this presents a RunState: the message, the status strip, then the draft beside its proof. */

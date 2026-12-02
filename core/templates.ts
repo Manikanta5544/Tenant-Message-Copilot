@@ -7,10 +7,10 @@ export type TemplateKind = "holding" | "refusal" | "escalation" | "unavailable";
 
 const T: Record<TemplateKind, Record<Language, string>> = {
   holding: {
-    English: "Thank you for your message. We are checking the details and a property manager will get back to you shortly.",
-    Hinglish: "Aapke message ke liye dhanyavaad. Hum details check kar rahe hain aur property manager jaldi aapse sampark karenge.",
-    Hindi: "आपके संदेश के लिए धन्यवाद। हम जानकारी जाँच रहे हैं और प्रॉपर्टी मैनेजर जल्द ही आपसे संपर्क करेंगे।",
-    Telugu: "మీ సందేశానికి ధన్యవాదాలు. మేము వివరాలను పరిశీలిస్తున్నాము, ప్రాపర్టీ మేనేజర్ త్వరలో మిమ్మల్ని సంప్రదిస్తారు.",
+    English: "Thank you for your message. We are checking the details and a property manager will read it and get back to you.",
+    Hinglish: "Aapke message ke liye dhanyavaad. Hum details check kar rahe hain aur property manager aapse sampark karenge.",
+    Hindi: "आपके संदेश के लिए धन्यवाद। हम जानकारी जाँच रहे हैं और प्रॉपर्टी मैनेजर आपसे संपर्क करेंगे।",
+    Telugu: "మీ సందేశానికి ధన్యవాదాలు. మేము వివరాలను పరిశీలిస్తున్నాము, ప్రాపర్టీ మేనేజర్ మిమ్మల్ని సంప్రదిస్తారు.",
   },
   refusal: {
     English: "Thank you for your message. We can only share information about your own tenancy in this chat, so we are unable to help with this request. A property manager has been informed.",

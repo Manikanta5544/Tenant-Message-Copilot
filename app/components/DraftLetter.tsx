@@ -26,6 +26,10 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
   const [error, setError] = useState<string | null>(null);
   const uid = useId();
   const area = useRef<HTMLTextAreaElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  // The buttons unmount when a decision is recorded or an edit is cancelled; without a move, focus falls back to the top of the page.
+  const [moveFocus, setMoveFocus] = useState<"status" | "edit" | null>(null);
   const factOf = (id?: string) => facts.find((f) => f.id === id);
   const decided = [...reviews].reverse().find((r) => r.run_id === run.id && r.action !== "regenerated") ?? null;
   const start = () => { if (decided || editing) return; setError(null); setEditing({ text: plainText(segs) }); };
@@ -34,7 +38,7 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
     setBusy(true); setError(null);
     const r = await onReview(a);
     setBusy(false);
-    if (r.ok) setEditing(null); else setError(r.reason);
+    if (r.ok) { setEditing(null); setMoveFocus("status"); } else setError(r.reason);
   }
   // Keyboard shortcuts (a, e) arrive as window events from the Workbench so this component owns its own state.
   const handlers = useRef({ start, approve });
@@ -44,6 +48,10 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
     window.addEventListener("tmc:approve", a); window.addEventListener("tmc:edit", e);
     return () => { window.removeEventListener("tmc:approve", a); window.removeEventListener("tmc:edit", e); };
   }, []);
+  useEffect(() => {
+    if (moveFocus === "status" && decided) { status.current?.focus(); setMoveFocus(null); }
+    else if (moveFocus === "edit" && !editing) { editButton.current?.focus(); setMoveFocus(null); }
+  }, [moveFocus, decided, editing]);
   useEffect(() => { if (editing && area.current && document.activeElement !== area.current) area.current.focus(); }, [editing !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live guard feedback: the same function the server runs, so a rejection is explained before the request is made.
@@ -76,7 +84,7 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
           {error && <p role="alert" className="mt-2 border-l-2 border-escalate-line pl-3 text-base text-escalate">{error}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={busy || !guard?.ok} onClick={() => submit({ action: "edited", edited_text: editing.text })}>{busy ? "Checking…" : "Approve edited reply"}</Button>
-            <Button variant="link" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Discard edit</Button>
+            <Button variant="link" disabled={busy} onClick={() => { setEditing(null); setError(null); setMoveFocus("edit"); }}>Discard edit</Button>
           </div>
         </div>
       ) : (
@@ -106,14 +114,14 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
           <div className="mt-6 border-t border-border pt-3">
             {error && <p role="alert" className="mb-2 border-l-2 border-escalate-line pl-3 text-base text-escalate">{error}</p>}
             {decided ? (
-              <p role="status" className={cx("border-l-2 pl-3 text-base", decided.action === "approved" || decided.action === "edited" ? "border-ready-line" : "border-border-strong")}>
+              <p ref={status} tabIndex={-1} role="status" className={cx("border-l-2 pl-3 text-base", decided.action === "approved" || decided.action === "edited" ? "border-ready-line" : "border-border-strong")}>
                 <b className="font-medium">{DECISION_WORD[decided.action as DecisionKind]} by you, <time className="tnum" dateTime={decided.created_at}>{fmtTime(decided.created_at)}</time> · recorded.</b>{" "}
                 <span className="text-muted">{decided.action === "discarded" ? "Nothing was sent. The message still needs a reply." : decided.action === "escalated" ? "Nothing was sent. A person needs to handle this message." : "Nothing was sent to the tenant."}</span>
               </p>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy} onClick={approve} aria-keyshortcuts="a" title="Records your approval in the review log. Nothing is sent to the tenant.">{busy ? "Recording…" : "Approve"}</Button>
-                <Button disabled={busy} onClick={start} aria-keyshortcuts="e"><Icon name="pencil" size={13} />Edit</Button>
+                <Button ref={editButton} disabled={busy} onClick={start} aria-keyshortcuts="e"><Icon name="pencil" size={13} />Edit</Button>
                 <Button disabled={busy} onClick={() => void submit({ action: "escalated" })} title="Records that a person should handle this message instead. Nothing is sent.">Escalate</Button>
                 <Button variant="link" disabled={busy} onClick={() => void submit({ action: "discarded" })} title="Records that this draft will not be used. Nothing is sent.">Discard draft</Button>
                 <Button variant="link" className="ml-auto" onClick={onGenerate} title="Read the message again and write a new draft">Generate again</Button>

@@ -92,4 +92,33 @@ export function guardText(input: string): GuardViolation[] {
   return out;
 }
 
+// A time commitment is a promise about when something will happen. A model-written connective may not make one: only evidence can state a
+// time (a lease clause or fact segment, which code renders), so any such word in free text is unsupported. Matching is by whole word, per language.
+const phrase = (p: string) => p.replace(/ /g, "\\s+");
+const TIME_PROMISE_WORDS = [
+  // English
+  "shortly", "soon", "asap", "immediately", "promptly", "momentarily", "presently", "right away", "straight away", "at once", "without delay",
+  "in no time", "as soon as", "at the earliest", "earliest possible", "tonight", "today", "tomorrow", "later today", "same day", "next business day",
+  "this (?:morning|afternoon|evening|week|weekend)", "next (?:week|month|day)", "in the coming (?:days|hours|weeks)",
+  "by (?:the )?(?:evening|morning|afternoon|noon|tonight|end of (?:the )?day|eod|close of business)",
+  "in (?:a )?(?:few|couple of) (?:minutes|hours|days|weeks)", "(?:a )?(?:few|couple of) (?:minutes|hours|days|weeks)",
+  "within (?:(?:the|a|an|next|few|couple of|that|this|one|two|working|business) )*(?:minute|minutes|hour|hours|day|days|week|weeks|month|months)",
+  // Hinglish
+  "jaldi", "jald", "jald hi", "turant", "fauran", "foran", "tatkal", "kal tak", "kal", "aaj", "aaj hi", "parso", "parson", "shaam tak", "subah tak",
+  "dopahar tak", "thodi der (?:mein|me)", "kuch der (?:mein|me)", "kuch hi der (?:mein|me)", "kuch din (?:mein|me)",
+  // Hindi
+  "जल्द", "जल्दी", "जल्द ही", "जल्दी ही", "तुरंत", "फौरन", "फ़ौरन", "शीघ्र", "आज", "आज ही", "कल", "कल तक", "परसों", "शाम तक", "सुबह तक",
+  "थोड़ी देर में", "कुछ ही देर में", "कुछ दिनों में",
+  // Telugu
+  "త్వరలో", "త్వరగా", "త్వరితగతిన", "వెంటనే", "తక్షణమే", "రేపు", "రేపటిలోగా", "ఈరోజు", "ఈరోజే", "ఈ రోజు", "ఇవాళ", "సాయంత్రం లోపు", "ఉదయం లోపు",
+  "కాసేపట్లో", "కొద్దిసేపట్లో",
+];
+const TIME_PROMISE = new RegExp(B([...TIME_PROMISE_WORDS].sort((a, b) => b.length - a.length).map(phrase).join("|")), "giu");
+
+/** The time-commitment words and phrases in model-written text, in order of appearance, without repeats. */
+export function guardTimePromises(input: string): string[] {
+  const text = input.normalize("NFKC").replace(INVISIBLE, "");
+  return [...new Set([...text.matchAll(TIME_PROMISE)].map((m) => m[0].replace(/\s+/g, " ").toLowerCase()))];
+}
+
 export const guardPasses = (text: string): boolean => guardText(text).length === 0;

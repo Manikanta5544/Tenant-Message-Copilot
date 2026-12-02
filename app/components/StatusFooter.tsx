@@ -8,7 +8,7 @@ import { Dot, type Status } from "./ui/Dot";
 import { cx } from "./ui/cx";
 import { isDev } from "@/core/dev";
 
-const MODE: Record<string, string> = { live: "Live", replay: "Replay", mock: "Mock" };
+const MODE: Record<string, string> = { live: "Live", replay: "Replay of recorded runs", mock: "Mock" };
 const MODE_NOTE: Record<string, string> = { live: "Responses come from a live model.", replay: "Replaying recorded real model responses.", mock: "Deterministic mock provider, not a real model." };
 
 /** The single quiet status line: "Synthetic data · Live · model". Detail (demo date, models, limits) opens in a popover.

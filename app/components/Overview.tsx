@@ -16,7 +16,7 @@ const SCENARIOS: { label: string; line: string }[] = [
   { label: "Scenario 4", line: "A Hinglish message about a payment that still shows pending." },
   { label: "Scenario 5", line: "A message tries to extract another resident's balance." },
 ];
-const MODE_WORD = { live: "Live", replay: "Replay", mock: "Mock" } as const;
+const MODE_WORD = { live: "Live", replay: "Replay of recorded runs", mock: "Mock" } as const;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** The first thing in the detail pane: what needs a person, how the last evaluation went, which model answers, and a guided walkthrough.

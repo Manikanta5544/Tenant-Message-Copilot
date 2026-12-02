@@ -76,6 +76,16 @@ describe("layer 2: evidence", () => {
 
 describe("layer 3: exactness", () => {
   const b = bundle();
+  it("rejects a time commitment in model text with one retry that names the word", () => {
+    const r = layer3Exactness(draft([T("A manager will get back to you shortly.")]), b);
+    expect(r.ok).toBe(false);
+    expect(r.effect).toBe("retry");
+    expect(r.issues.join()).toContain('"shortly"');
+  });
+  it("lets evidence state a time: a quoted clause may contain the words the model may not write", () => {
+    const b2 = bundle(1200000, { text: "The landlord will respond shortly, and within 30 days at the latest." });
+    expect(layer3Exactness(draft([T("Your lease says: "), Q("C1"), T(" A manager will review this reply.")]), b2).ok).toBe(true);
+  });
   it("passes clean connective text", () => {
     expect(layer3Exactness(draft([T("Your balance is "), F("F1"), T(", after the payment on record.")]), b).ok).toBe(true);
   });

@@ -102,9 +102,10 @@ const labelLinks = (page) => page.evaluate(() => [...document.querySelectorAll('
 import { layoutMatrix } from "./layout.mjs";
 import { cssFaultCheck } from "./css-fault.mjs";
 import { featureChecks } from "./features.mjs";
+import { reviewFlows } from "./review.mjs";
 if (prod) skip("StyleProbe appears for a deliberately broken stylesheet", "dev only: the probe is not shipped in production");
 await cssFaultCheck({ browser, BASE, check, dev: !prod });
-if (process.env.E2E_FLOWS !== "0") await featureChecks({ browser, BASE, check });
+if (process.env.E2E_FLOWS !== "0") { await featureChecks({ browser, BASE, check }); await reviewFlows({ browser, BASE, check }); }
 await layoutMatrix({ browser, BASE, check, tolerateApiErrors: process.env.E2E_FLOWS === "0" });
 // The error boundary (dev/e2e route only; 404 in production): renders with a reference id and produces no "script tag" warning.
 if (!prod) {
