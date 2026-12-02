@@ -2,7 +2,7 @@
 
 A tenant message goes in; a **grounded draft reply** comes out with evidence chips and a route (`draft_ready`, `needs_review`, `escalate_only`). **Nothing is ever sent to a tenant.** All data is synthetic and labelled as such in the UI.
 
-> Status: built and tested against a labelled deterministic **Mock** model and a local HTTP stub of an OpenAI-compatible API. **No real hosted model has been run, and nothing is deployed.** See "Verified vs not verified".
+> Status: deployed on Vercel with Neon Postgres and a hosted OpenAI-compatible model. The five scenario baselines were recorded with the live model. The evaluation gate saved on the evals page uses the deterministic mock provider and says so; a live evaluation is a separate run (`npm run eval`). See "Verified vs not verified".
 
 ## How it works
 
@@ -108,8 +108,8 @@ Measured so far (mock only, tests the application, not model quality): tier 1, 2
 
 ## Verified vs not verified
 
-- Verified (local Postgres 16): typecheck clean; 383 tests pass, 8 skipped; RLS isolation; budget atomicity; pipeline with mock; OpenAI-compatible provider against a local stub; UI and API smoke on the mock.
-- **Not verified**: any real model (Groq, Anthropic); Neon (isolation tests skipped there); Vercel deployment; live eval numbers; prompt quality for Hindi/Telugu.
+- Verified: typecheck, lint, the full unit and integration suite against local Postgres 16 and against Neon (row-level isolation on a pooled connection, append-only review log, atomic budget and run slots); the production build; the browser suites (flows, accessibility, responsive layout, live updates, keyboard review); the mock evaluation gate with zero S0 and zero S1; failure injection against a local stub of an OpenAI-compatible API (429, 5xx, timeout, malformed output, dropped streams).
+- **Not verified**: live evaluation numbers and a replay recording (neither has been produced; the mock gate tests the application, not the model); prompt quality for Hindi and Telugu with a live model; behaviour on a host with four or more cores under the load budgets in `docs/PERF.md`.
 
 ## Known limitations
 
