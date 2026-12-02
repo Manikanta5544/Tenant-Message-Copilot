@@ -64,6 +64,8 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
       if (font !== 16) await page.addStyleTag({ content: `html{font-size:${font}px !important}` });
       await page.waitForTimeout(200);
       ok.push([await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no horizontal overflow on ${pth}`]);
+      // The shell scrolls inside #scroll; a taller document means something escaped it and the rail and status bar scroll away.
+      ok.push([await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `the document itself does not scroll on ${pth}`]);
     }
     const failed = ok.filter(([k]) => !k).map(([, n]) => n);
     check(failed.length === 0 && probs.length === 0, `${tag}: ${ok.length} layout checks${failed.length ? " FAILED: " + failed.join("; ") : ""}${probs.length ? " console: " + JSON.stringify(probs.slice(0, 2)) : ""}`);

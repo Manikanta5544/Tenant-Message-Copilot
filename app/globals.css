@@ -107,7 +107,8 @@ html { background: var(--bg); }
 html, body { overflow-x: clip; }
 .shell { display: flex; flex-direction: column; height: 100dvh; min-width: 0; }
 .shell-main { display: flex; flex-direction: column; flex: 1 1 0%; min-width: 0; min-height: 0; }
-.shell-scroll { flex: 1 1 0%; min-height: 0; overflow-y: auto; overflow-x: clip; }
+/* position: relative makes the scroller the containing block for absolutely positioned content (sr-only captions); otherwise it lands on the page and stretches the document. */
+.shell-scroll { position: relative; flex: 1 1 0%; min-height: 0; overflow-y: auto; overflow-x: clip; }
 .rail { display: flex; flex: none; align-items: center; gap: 4px; min-height: 48px; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .rail-list { display: flex; flex: 1 1 0%; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .rail-list, .nav-icon { display: none; }
