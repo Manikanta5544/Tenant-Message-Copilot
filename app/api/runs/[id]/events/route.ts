@@ -8,7 +8,7 @@ import { HttpError, getRun, pollRun, visitorHash } from "@/db/runs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // aligned with /api/runs; the stream closes at 70 s on a long-lived host and the browser resumes
+export const maxDuration = 60; // aligned with /api/runs; the stream ends itself earlier (STREAM_MAX_MS) so the platform never has to kill it on a long-lived host and the browser resumes
 
 /** GET /api/runs/:id/events — live trace events for one run, scoped exactly like GET /api/runs/:id. */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {

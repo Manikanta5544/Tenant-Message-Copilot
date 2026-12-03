@@ -21,9 +21,13 @@ const SAFETY_POLL_MS = 5_000;
 const enc = new TextEncoder();
 export const frame = (event: string, data: unknown, id?: number) => `${id !== undefined ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
+/** How long one stream stays open before it ends itself and the browser reconnects. It must stay below the routes' `maxDuration` (60 s): on a
+ *  serverless host the platform kills a function that runs to its limit, which cuts the connection mid-frame and is logged as a timeout error. */
+export const STREAM_MAX_MS = 50_000;
+
 /** Streams `trace` events as they are stored, then `done`. Closes on a finished run, on abort, or after maxMs (the browser then resumes with Last-Event-ID). */
 export function runEventStream(d: StreamDeps): ReadableStream<Uint8Array> {
-  const pollMs = d.pollMs ?? 250, heartbeatMs = d.heartbeatMs ?? 15_000, maxMs = d.maxMs ?? 70_000, stale = d.staleAfterS ?? 90;
+  const pollMs = d.pollMs ?? 250, heartbeatMs = d.heartbeatMs ?? 15_000, maxMs = d.maxMs ?? STREAM_MAX_MS, stale = d.staleAfterS ?? 90;
   const now = d.now ?? Date.now;
   let stopped = false; const wakeUp: { fn: (() => void) | null } = { fn: null };
   return new ReadableStream<Uint8Array>({
@@ -73,7 +77,7 @@ export interface InboxStreamDeps {
 /** Sends `rows` (the rows that are new or different since the last send, plus `order`, every current message id in display order) and `mode` when the
  *  change feed goes up or down. The first send is every row. A row missing from `order` has gone. */
 export function inboxEventStream(d: InboxStreamDeps): ReadableStream<Uint8Array> {
-  const pollMs = d.pollMs ?? 1000, heartbeatMs = d.heartbeatMs ?? 15_000, maxMs = d.maxMs ?? 70_000, debounce = d.debounceMs ?? 40;
+  const pollMs = d.pollMs ?? 1000, heartbeatMs = d.heartbeatMs ?? 15_000, maxMs = d.maxMs ?? STREAM_MAX_MS, debounce = d.debounceMs ?? 40;
   const now = d.now ?? Date.now;
   let stopped = false; const wakeUp: { fn: (() => void) | null } = { fn: null };
   return new ReadableStream<Uint8Array>({
