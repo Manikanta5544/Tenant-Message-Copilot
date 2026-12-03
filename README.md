@@ -4,6 +4,8 @@ A tenant message goes in; a **grounded draft reply** comes out with evidence chi
 
 > Status: deployed on Vercel with Neon Postgres and a hosted OpenAI-compatible model. The five scenario baselines were recorded with the live model. The evaluation gate saved on the evals page uses the deterministic mock provider and says so; a live evaluation is a separate run (`npm run eval`). See "Verified vs not verified".
 
+The short write-up of what this is and why it is built this way is in [SUBMISSION.md](SUBMISSION.md).
+
 ## How it works
 
 1. **Triage** the message (intent, urgency, language) and **plan** which bound tools to call (per-intent allowlist, at most 4 calls, no IDs in arguments).
