@@ -58,6 +58,16 @@ describe.skipIf(!HAS_DB)("run service", () => {
     expect(r.rows[0].resident_id).toBe(RES.vikram);
   });
 
+  it("the inbox carries the route reason as a plain sentence, never the stored code", async () => {
+    const v = visitorHash("203.0.113.41");
+    await run(msg(5), randomUUID(), v);
+    const row = (await listInbox(v)).find((m) => m.message_id === msg(5))!;
+    expect(row.run!.route).not.toBe("draft_ready");
+    expect(row.run!.reason).toBeTruthy();
+    expect(row.run!.reason).not.toMatch(/keyword floor|intent table|model suggested/);
+    expect(row.run!.reason).toMatch(/[.]$/);
+  });
+
   it("custom messages: allowed for a seeded resident, rejected for a resident outside the fixed organisation", async () => {
     const v = visitorHash("203.0.113.77");
     const id = await createMessage(RES.sunita, "What is my grace period?", v);

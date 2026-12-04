@@ -5,6 +5,7 @@ import { getEnv } from "@/core/env";
 import { createHash, randomUUID } from "node:crypto";
 import { budgetDay, dailyBudgetMicroUsd, demoAsOf, maxMessagesPerHour, maxRunsPerDay, maxRunsPerHour, maxRunsPerIpPerDay, maxRunsPerIpPerHour, maxRunsPerVisitorPerDay, secondsToUtcMidnight } from "@/core/config";
 import { logRun, visitorPrefix } from "@/core/log";
+import { reasonText } from "@/core/reasons";
 import { redact } from "@/core/redact";
 import { runPipeline, type PipelineOutput, type TraceEvent } from "@/core/pipeline";
 import type { LLMProvider } from "@/core/provider";
@@ -23,7 +24,7 @@ const STALE_RUN_SECONDS = 90;
 export interface InboxRow {
   message_id: string; text: string; created_at: string; scenario_label: string | null; source: "seeded" | "live";
   resident_id: string; resident_name: string; unit: string; preferred_language: Language;
-  run: null | { id: string; intent: string | null; urgency: string | null; language: string | null; route: string | null; status: string; mode: string };
+  run: null | { id: string; intent: string | null; urgency: string | null; language: string | null; route: string | null; status: string; mode: string; reason: string | null };
 }
 
 /** Seeded scenarios plus the caller's own live messages; other visitors' messages are never shown.
@@ -32,7 +33,7 @@ export async function listInbox(visitor: string | null = null): Promise<InboxRow
   return withScope(appUrl(), { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) => {
     const r = await db.query(`
       SELECT m.id AS message_id, m.text, m.created_at, m.scenario_label, m.source, r.id AS resident_id, r.name AS resident_name, r.unit, r.preferred_language,
-             lr.id AS run_id, lr.intent, lr.urgency, lr.language, lr.route, lr.status, lr.mode
+             lr.id AS run_id, lr.intent, lr.urgency, lr.language, lr.route, lr.status, lr.mode, lr.route_reasons->>0 AS reason_code
         FROM messages m JOIN residents r ON r.id = m.resident_id
         -- D3: the visitor's own latest run if one exists, otherwise the shared baseline (visitor_hash IS NULL). A visitor's run never alters what others see.
         LEFT JOIN LATERAL (SELECT * FROM runs WHERE message_id = m.id AND (visitor_hash = $1 OR visitor_hash IS NULL)
@@ -42,7 +43,7 @@ export async function listInbox(visitor: string | null = null): Promise<InboxRow
     return r.rows.map((x) => ({
       message_id: x.message_id, text: x.text, created_at: new Date(x.created_at).toISOString(), scenario_label: x.scenario_label, source: x.source,
       resident_id: x.resident_id, resident_name: x.resident_name, unit: x.unit, preferred_language: x.preferred_language,
-      run: x.run_id ? { id: x.run_id, intent: x.intent, urgency: x.urgency, language: x.language, route: x.route, status: x.status, mode: x.mode } : null,
+      run: x.run_id ? { id: x.run_id, intent: x.intent, urgency: x.urgency, language: x.language, route: x.route, status: x.status, mode: x.mode, reason: x.reason_code ? reasonText(x.reason_code, { intent: x.intent }) : null } : null,
     }));
   });
 }

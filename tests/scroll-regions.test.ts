@@ -14,6 +14,8 @@ describe("horizontally scrollable regions are keyboard operable (WCAG 2.1.1)", (
     let seen = 0;
     for (const f of walk(root)) {
       const src = fs.readFileSync(f, "utf8");
+      // A table rendered through Table or DataTable gets its region from that component (checked below); it still counts as a scrolling site.
+      if (path.basename(f) !== "Table.tsx") seen += [...src.matchAll(/<(?:Data)?Table\b/g)].length;
       for (const m of src.matchAll(/<(\w+)\b[^<>]*?overflow-x-(?:auto|scroll)[^<>]*?>/g)) {
         seen++;
         const tag = m[0];

@@ -51,7 +51,8 @@ export async function featureChecks({ browser, BASE, check }) {
   await page.goto(BASE + "/", { waitUntil: "networkidle" });
   const polled = []; page.on("request", (r) => { if (/\/api\/runs\/[0-9a-f-]{36}$/.test(r.url())) polled.push(r.url()); });
   let sawStream = false; page.on("request", (r) => { if (/\/events$/.test(r.url())) sawStream = true; });
-  const row = page.locator("[data-inbox-row]", { hasText: "Scenario" }).first();
+  const seeded = (await (await fetch(BASE + "/api/inbox")).json()).messages.find((m) => m.scenario_label === "Scenario 1");
+  const row = page.locator(seeded ? `[data-inbox-row][data-id="${seeded.message_id}"]` : "[data-inbox-row]").first();
   await row.click();
   const gen = page.getByRole("button", { name: /Generate|Draft again|Regenerate|Generate again/ }).first();
   if (await gen.count()) { await gen.click(); await page.waitForTimeout(2500); }

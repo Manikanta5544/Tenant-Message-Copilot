@@ -30,11 +30,37 @@ export async function statusBarStability({ browser, BASE, check, widths }) {
     const line = page.getByTestId("status-line");
     await line.waitFor({ state: "attached" });
     check((await line.innerText()) === "Synthetic data", `${w}px: the status bar starts with the short placeholder`);
+    await page.getByTestId("live-state").waitFor({ state: "attached", timeout: 8000 });
     const before = await boxes();
     await page.waitForFunction(() => /gpt-oss-120b/.test(document.querySelector("[data-testid=status-line]")?.textContent ?? ""), null, { timeout: 8000 });
     check(JSON.stringify(await boxes()) === JSON.stringify(before), `${w}px: the controls beside the status text, including the right edge of the feed state, do not move when it arrives (${JSON.stringify(before)})`);
+    const overlap = await page.evaluate(() => {
+      const t = document.querySelector("[data-testid=status-line]")?.getBoundingClientRect(), l = document.querySelector("[data-testid=live-state]")?.getBoundingClientRect(), f = document.querySelector("footer")?.getBoundingClientRect();
+      return { clear: !!t && !!l && t.right <= l.left + 0.5, inside: !!t && !!f && t.right <= f.right };
+    });
+    check(overlap.clear && overlap.inside, `${w}px: the status text ends before the feed state and inside the footer`);
     await ctx.close();
   }
+}
+
+/** The worklist on the front page: counts in one row, the list beside the inbox, the tour control, and nothing that makes the document scroll. */
+async function overviewRegions(page, w) {
+  const r = await page.evaluate(() => {
+    const box = (q) => { const e = document.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, left: b.left, right: b.right, bottom: b.bottom, w: b.width, h: b.height }; };
+    const counts = [...document.querySelectorAll("[data-testid=overview-counts] > div")].map((e) => Math.round(e.getBoundingClientRect().top));
+    const pane = box(".pane-detail"), list = box("[data-testid=worklist]"), toggle = box("[data-testid=tour-toggle]"), facts = box("[data-testid=overview-facts]");
+    const th = [...document.querySelectorAll("[data-testid=worklist] th.r")].map((e) => getComputedStyle(e).textAlign);
+    const rows = [...document.querySelectorAll("[data-testid=worklist] tbody tr")].map((tr) => { const c = getComputedStyle(tr); return { rule: c.borderBottomWidth, cells: tr.children.length }; });
+    return { counts, pane, list, toggle, facts, th, rows };
+  });
+  const out = [];
+  out.push([r.counts.length === 3 && new Set(r.counts).size === 1, `${w}px: the three counts share one row`]);
+  out.push([!!r.list && !!r.pane && r.list.left >= r.pane.left && r.list.right <= r.pane.right + 0.5, `${w}px: the worklist stays inside the detail pane`]);
+  out.push([!!r.toggle && r.toggle.right <= r.pane.right + 0.5 && r.toggle.h >= 28, `${w}px: the Guided tour control is inside the pane and at least 28 px tall`]);
+  out.push([!!r.facts && !!r.pane, `${w}px: the eval and model lines are present`]);
+  out.push([r.th.every((a) => a === "right"), `${w}px: numeric worklist headers are right aligned`]);
+  out.push([r.rows.every((x) => x.rule === "1px"), `${w}px: every worklist row has its own rule`]);
+  return out;
 }
 
 /** Layout matrix: every width, device pixel ratio 1 and 2, root font 16 and 24 px, with extension attributes injected.
@@ -65,6 +91,7 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
     ok.push([await page.getByRole("button", { name: "Open menu" }).isVisible() === !desktop, desktop ? "no menu button on desktop" : "menu button on phones"]);
     ok.push([desktop || (await page.getByTestId("section-title").innerText()) === "Inbox", desktop ? "rail" : "top bar names the section"]);
     ok.push([await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal overflow on /"]);
+    if (desktop) ok.push(...(await overviewRegions(page, w)));
     const panes = await page.evaluate(() => { const v = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }; return { list: v(".pane-list"), detail: v(".pane-detail") }; });
     ok.push([desktop ? panes.list && panes.detail : panes.list && !panes.detail, desktop ? "list and detail side by side" : "phone shows the list only"]);
     const shell = await page.evaluate(() => document.querySelector(".shell")?.getBoundingClientRect().width ?? 0);
@@ -80,7 +107,7 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
       ok.push([d.dock === (w >= 1360), w >= 1360 ? "evidence rail docked" : "evidence is a sheet (button), not docked"]);
       ok.push([await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no horizontal overflow on a message"]);
     }
-    for (const [pth] of quick ? [] : [["/evals"], ["/about"]]) {
+    for (const [pth] of quick ? [["/system"]] : [["/system"], ["/evals"], ["/about"]]) {
       await page.goto(BASE + pth, { waitUntil: "networkidle" });
       if (font !== 16) await page.addStyleTag({ content: `html{font-size:${font}px !important}` });
       await page.waitForTimeout(200);

@@ -216,9 +216,12 @@ button:disabled { cursor: not-allowed; }
 /* ---------- Tables: hairlines, no boxes, tabular figures ---------- */
 .tbl { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .tbl caption { text-align: left; }
-.tbl th { text-align: left; font-weight: 600; font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
-.tbl td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tbl thead th { text-align: left; font-weight: 600; font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+/* The rule belongs to the row, so a row header and the cells after it are underlined by the same line. */
+.tbl tbody tr { border-bottom: 1px solid var(--border); }
+.tbl td, .tbl tbody th { padding: 6px 8px; vertical-align: top; text-align: left; font-weight: 400; }
 .tbl th:first-child, .tbl td:first-child { padding-left: 0; }
 .tbl th:last-child, .tbl td:last-child { padding-right: 0; }
-.tbl .r { text-align: right; }
+/* Numeric columns: right aligned, tabular figures, header and cells together. */
+.tbl .r, .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl tfoot td { border-bottom: 0; border-top: 1px solid var(--border-strong); font-weight: 600; }

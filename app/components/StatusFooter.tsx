@@ -43,8 +43,8 @@ export default function StatusFooter() {
   return (
     <footer className={cx("flex min-h-11 shrink-0 items-center gap-2 border-t border-border bg-surface px-3 text-sm text-muted md:min-h-8", isDev() && "pr-16")}>
       <div ref={box} className="relative min-w-0 flex-1">
-        <button type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)} className="t flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 hover:text-text md:min-h-7">
-          {s && <Dot status={dot} />}<span className="truncate" data-testid="status-line">{line}</span>
+        <button type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)} className="t flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-md px-1 hover:text-text md:min-h-7">
+          {s && <Dot status={dot} />}<span className="min-w-0 truncate" data-testid="status-line">{line}</span>
         </button>
         {open && (
           <div role="dialog" aria-label="Environment details" className={cx("pop absolute bottom-full left-0 z-40 mb-1 w-[min(24rem,calc(100vw-1.5rem))] rounded-lg border border-border bg-raised p-4 text-sm shadow-pop")}>
@@ -65,7 +65,7 @@ export default function StatusFooter() {
           </div>
         )}
       </div>
-      <span className="sm:ml-3"><LiveIndicator /></span>
+      <LiveIndicator />
       <span className="tnum hidden min-w-[11.5rem] shrink-0 text-right sm:inline" title="Leases, balances and due dates are computed as of this fixed date.">{s ? `Demo date ${s.as_of}` : ""}</span>
       <span className="ml-2 sm:ml-0"><ThemeToggle /></span>
     </footer>

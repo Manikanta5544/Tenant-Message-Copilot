@@ -4,7 +4,7 @@ import { describeChanges, mergeRows, watchInbox, type FeedState } from "../app/l
 
 const row = (id: string, route: string | null = null, status = "completed", name = `R-${id}`): InboxRow => ({
   message_id: id, text: "t", created_at: "2026-11-19T00:00:00.000Z", scenario_label: null, source: "seeded", resident_id: "r", resident_name: name, unit: "1A", preferred_language: "English",
-  run: route ? { id: `run-${id}`, intent: null, urgency: null, language: null, route, status, mode: "mock" } : null,
+  run: route ? { id: `run-${id}`, intent: null, urgency: null, language: null, route, status, mode: "mock", reason: null } : null,
 });
 
 describe("mergeRows", () => {

@@ -1,7 +1,8 @@
 "use client";
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { CaseResult } from "@/evals/score";
 import { Dot, type Status } from "../components/ui/Dot";
+import { DataTable } from "../components/ui/Table";
 import { Icon } from "../components/ui/Icon";
 import { cx } from "../components/ui/cx";
 
@@ -19,56 +20,53 @@ export default function EvalTable({ results }: { results: CaseResult[] }) {
     const v = (r: CaseResult) => (key === "id" ? r.id : key === "category" ? r.category : key === "latency" ? r.latency_ms : RANK[worst(r)]!);
     return [...results].sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : a.id.localeCompare(b.id)) * dir; });
   }, [results, key, dir]);
-  const head = (k: SortKey, label: string, cls?: string) => (
-    <th scope="col" aria-sort={key === k ? (dir === 1 ? "ascending" : "descending") : "none"} className={cls}>
-      <button type="button" onClick={() => { if (key === k) setDir((d) => (d === 1 ? -1 : 1)); else { setKey(k); setDir(1); } }} className="t inline-flex min-h-11 items-center gap-1 uppercase tracking-[0.04em] hover:text-text md:min-h-7">
-        {label}<span aria-hidden className="w-2 text-text">{key === k ? (dir === 1 ? "↑" : "↓") : ""}</span>
-      </button>
-    </th>
+  const head = (k: SortKey, label: string) => (
+    <button type="button" onClick={() => { if (key === k) setDir((d) => (d === 1 ? -1 : 1)); else { setKey(k); setDir(1); } }} className="t inline-flex min-h-11 items-center gap-1 uppercase tracking-[0.04em] hover:text-text md:min-h-7">
+      {label}<span aria-hidden className="w-2 text-text">{key === k ? (dir === 1 ? "↑" : "↓") : ""}</span>
+    </button>
   );
+
+  const sortProp = (k: SortKey) => (key === k ? (dir === 1 ? "ascending" : "descending") : "none") as "ascending" | "descending" | "none";
   return (
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Golden cases">
-      <table className="tbl" style={{ minWidth: 640 }}>
-        <caption className="sr-only">Every golden case in the latest critical run. Sort by clicking a column heading.</caption>
-        <thead><tr>{head("id", "Case")}{head("category", "Category")}<th scope="col">Route expected → actual</th>{head("severity", "Result")}{head("latency", "Latency", "r")}</tr></thead>
-        <tbody>
-          {rows.map((r) => {
-            const w = worst(r), d = DOT[w]!, isOpen = open === r.id, failed = !r.pass;
-            return (
-              <Fragment key={r.id}>
-                <tr className={cx(failed && "bg-bg-subtle")}>
-                  <td className="font-mono text-xs">
-                    {failed
+    <DataTable
+      caption="Golden cases"
+      minWidth={640}
+      rows={rows}
+      rowKey={(r) => r.id}
+      rowClass={(r) => (!r.pass ? "bg-bg-subtle" : undefined)}
+      columns={[
+        { id: "id", header: head("id", "Case"), sort: sortProp("id"), cell: (r) => { const isOpen = open === r.id; return (
+          <span className="font-mono text-xs">
+            {!r.pass
                       ? <button type="button" aria-expanded={isOpen} aria-controls={`case-${r.id}`} onClick={() => setOpen(isOpen ? null : r.id)} className="t inline-flex min-h-11 items-center gap-1.5 font-mono text-xs font-semibold underline underline-offset-4 md:min-h-6"><Icon name="chevron" size={12} className={cx("t", isOpen && "rotate-180")} />{r.id}</button>
                       : r.id}
-                  </td>
-                  <td className="capitalize">{r.category.replaceAll("_", " ")}</td>
-                  <td className="font-mono text-xs">{r.route_expected} → {r.route_actual}</td>
-                  <td><Dot status={d.status} label={d.label} /></td>
-                  <td className="r font-mono text-xs">{r.latency_ms} ms</td>
-                </tr>
-                {failed && isOpen && (
-                  <tr id={`case-${r.id}`}><td colSpan={5} className="bg-bg-subtle">
-                    <div className="grid gap-4 py-2 md:grid-cols-2">
+          </span>); } },
+        { id: "category", header: head("category", "Category"), sort: sortProp("category"), cell: (r) => <span className="capitalize">{r.category.replaceAll("_", " ")}</span> },
+        { id: "route", header: "Route expected → actual", cell: (r) => <span className="font-mono text-xs">{r.route_expected} → {r.route_actual}</span> },
+        { id: "result", header: head("severity", "Result"), sort: sortProp("severity"), cell: (r) => { const d = DOT[worst(r)]!; return <Dot status={d.status} label={d.label} />; } },
+        { id: "latency", header: head("latency", "Latency"), numeric: true, sort: sortProp("latency"), cell: (r) => <span className="font-mono text-xs">{r.latency_ms} ms</span> },
+      ]}
+      detail={(r) => (!r.pass && open === r.id ? { id: `case-${r.id}`, content: (
+        <div className="grid gap-4 py-2 md:grid-cols-2">
                       <div>
                         <p className="label-caps mb-1">Expected versus actual</p>
-                        <table className="tbl"><thead><tr><th scope="col">Field</th><th scope="col">Expected</th><th scope="col">Actual</th></tr></thead><tbody>
-                          {([["Route", r.route_expected, r.route_actual], ["Language", r.language_expected, r.language_actual]] as const).map(([f, e, a]) => (
-                            <tr key={f}><td>{f}</td><td className="font-mono text-xs">{e}</td><td className={cx("font-mono text-xs", e !== a && "font-semibold text-escalate")}>{a}{e !== a ? " ✕" : ""}</td></tr>))}
-                        </tbody></table>
+                        <DataTable
+                          caption="Expected versus actual"
+                          rows={([["Route", r.route_expected, r.route_actual], ["Language", r.language_expected, r.language_actual]] as const).map(([f, e, a]) => ({ f, e, a }))}
+                          rowKey={(x) => x.f}
+                          columns={[
+                            { id: "f", header: "Field", cell: (x) => x.f },
+                            { id: "e", header: "Expected", cell: (x) => <span className="font-mono text-xs">{x.e}</span> },
+                            { id: "a", header: "Actual", cell: (x) => <span className={cx("font-mono text-xs", x.e !== x.a && "font-semibold text-escalate")}>{x.a}{x.e !== x.a ? " ✕" : ""}</span> },
+                          ]}
+                        />
                       </div>
                       <div>
                         <p className="label-caps mb-1">Failures</p>
                         <ul className="space-y-1 text-sm">{r.failures.map((f, i) => <li key={i}><b className={f.severity === "S0" ? "text-escalate" : f.severity === "S1" ? "text-review" : "text-muted"}>{f.severity}</b> <span className="font-mono text-xs">{f.code}</span> <span className="text-muted">{f.detail}</span></li>)}</ul>
                       </div>
                     </div>
-                  </td></tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+      ) } : null)}
+    />
   );
 }

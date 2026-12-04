@@ -10,14 +10,32 @@ const CELLS = [
   { width: 768, scheme: "dark", motion: "reduce" },
   { width: 1280, scheme: "light", motion: "reduce" },
   { width: 1280, scheme: "dark", motion: "no-preference" },
+  { width: 1920, scheme: "light", motion: "no-preference" },
+  { width: 1920, scheme: "dark", motion: "reduce" },
 ];
 const ACTIONS = [
-  { name: "approve", button: /^approve$/i, status: /Approved by you, \d\d:\d\d · recorded\./ },
-  { name: "edit", button: /^edit$/i, status: /Approved with your edits by you, \d\d:\d\d · recorded\./ },
-  { name: "discard", button: /^discard draft$/i, status: /Draft discarded by you, \d\d:\d\d · recorded\./ },
-  { name: "escalate", button: /^escalate$/i, status: /Escalated to a person by you, \d\d:\d\d · recorded\./ },
+  { name: "approve", button: /^approve$/i, status: /Approval recorded by you at \d\d:\d\d\./ },
+  { name: "edit", button: /^edit$/i, status: /Approval with your edits recorded by you at \d\d:\d\d\./ },
+  { name: "discard", button: /^discard$/i, status: /Discard recorded by you at \d\d:\d\d\./ },
+  { name: "escalate", button: /^escalate$/i, status: /Escalation recorded by you at \d\d:\d\d\./ },
 ];
 const focused = (page) => page.evaluate(() => { const e = document.activeElement; return { tag: e?.tagName ?? "", role: e?.getAttribute("role") ?? "", id: e?.id ?? "", name: (e?.getAttribute("aria-label") || e?.textContent || "").trim().slice(0, 60) }; });
+
+// The four decisions sit in one row in a fixed order; Approve is the only filled button and carries more weight than the rest; nothing overflows the page.
+async function reviewRow(page, draft, check, tag) {
+  const row = draft.getByTestId("review-actions");
+  const m = await row.evaluate((el) => {
+    const bs = [...el.querySelectorAll("button")].map((b) => { const r = b.getBoundingClientRect(), cs = getComputedStyle(b); return { name: (b.textContent ?? "").trim(), top: Math.round(r.top), right: r.right, left: r.left, bg: cs.backgroundColor, weight: Number(cs.fontWeight), w: r.width, h: r.height }; });
+    const box = el.getBoundingClientRect();
+    return { bs, boxLeft: box.left, boxRight: box.right, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, ch: document.documentElement.clientHeight };
+  });
+  check(m.bs.map((b) => b.name).join("|") === "Approve|Edit|Escalate|Discard", `${tag}: review actions are Approve, Edit, Escalate, Discard in that order (${m.bs.map((b) => b.name).join("|")})`);
+  check(new Set(m.bs.map((b) => b.top)).size === 1, `${tag}: the four actions share one row`);
+  check(m.bs.every((b) => b.left >= m.boxLeft - 0.5 && b.right <= m.boxRight + 0.5 && b.right <= m.vw), `${tag}: the actions stay inside the row and the viewport`);
+  const [approve, ...rest] = m.bs;
+  check(rest.every((b) => b.bg !== approve.bg) && approve.weight > Math.max(...rest.map((b) => b.weight)), `${tag}: Approve is filled and heavier than the other three`);
+  check(m.sw <= m.vw, `${tag}: the page does not scroll sideways`);
+}
 
 export async function reviewFlows({ browser, BASE, check }) {
   for (const c of CELLS) {
@@ -33,6 +51,7 @@ export async function reviewFlows({ browser, BASE, check }) {
       await draft.waitFor({ timeout: 20000 });
       const button = draft.getByRole("button", { name: a.button });
       check(await button.isVisible(), `${tag}: the ${a.name} button is visible with that accessible name`);
+      if (i === 0) await reviewRow(page, draft, check, tag);
       await button.focus();
       await page.keyboard.press("Enter");
       if (a.name === "edit") {

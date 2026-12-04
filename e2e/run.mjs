@@ -4,7 +4,7 @@
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
-const PAGES = (process.env.E2E_PAGES ?? "/,/evals,/about").split(",");
+const PAGES = (process.env.E2E_PAGES ?? "/,/system,/evals,/about").split(",");
 const fails = [];
 const check = (ok, msg) => { console.log(`${ok ? "PASS" : "FAIL"}  ${msg}`); if (!ok) fails.push(msg); };
 // The mode comes from the server, not from the caller: a development server's CSP allows 'unsafe-eval', a production one never does.
@@ -32,6 +32,9 @@ for (const path of PAGES) {
   const res = await page.goto(BASE + path, { waitUntil: "networkidle" });
   const h = res.headers();
   check(res.status() === 200, `${path}: 200`);
+  // Only the inbox holds a stream; elsewhere there is no feed state to show.
+  await page.waitForTimeout(400);
+  check((await page.getByTestId("live-state").count()) === (path === "/" ? 1 : 0), path === "/" ? "/: the footer shows the feed state" : `${path}: no feed state, there is no stream`);
   const csp = h["content-security-policy"] ?? "";
   check(/script-src [^;]*'nonce-[^']+'/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp), `${path}: nonce CSP, no unsafe-inline for scripts`);
   for (const d of ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "connect-src 'self'"]) check(csp.includes(d), `${path}: CSP has ${d}`);
@@ -116,8 +119,42 @@ await cssFaultCheck({ browser, BASE, check, dev: !prod });
     const page = await ctx.newPage();
     await page.goto(BASE + "/", { waitUntil: "networkidle" });
     check((await page.getByTestId("status-line").innerText()).includes(status.model_name), "the status bar shows that model name");
+    await page.getByTestId("live-state").waitFor({ timeout: 5000 });
+    await page.locator('nav[aria-label="Primary"]').getByRole("link", { name: "Evals" }).click();
+    await page.waitForURL("**/evals");
+    const gone = await page.getByTestId("live-state").waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
+    check(gone, "leaving the inbox for /evals removes the feed state from the footer");
     await ctx.close();
   }
+}
+{
+  // The guided tour is on at a visitor's first visit and off after it; Scenario tags and the walkthrough appear only while it is on.
+  const ctx = await newVisitor(browser, { viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const tags = () => page.locator("[data-inbox-row]").filter({ hasText: /Scenario \d/ }).count();
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  await page.locator("[data-inbox-row]").first().waitFor({ timeout: 20000 });
+  const toggle = page.getByTestId("tour-toggle");
+  check((await toggle.getAttribute("aria-pressed")) === "true" && (await page.getByTestId("tour").count()) === 1, "first visit: the Guided tour is on and the walkthrough is shown");
+  check((await tags()) > 0, "first visit: inbox rows carry their Scenario tag");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("[data-inbox-row]").first().waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector("[data-testid=tour-toggle]")?.getAttribute("aria-pressed") === "false", null, { timeout: 5000 }).catch(() => {});
+  check((await toggle.getAttribute("aria-pressed")) === "false" && (await page.getByTestId("tour").count()) === 0, "second visit: the Guided tour is off and the walkthrough is hidden");
+  check((await tags()) === 0, "second visit: no Scenario tag on any inbox row");
+  check((await page.locator("[data-inbox-row]").filter({ hasText: /Maintenance|Payment|Balance|Lease question|Other/ }).count()) > 0, "second visit: category and language tags remain");
+  await toggle.click();
+  check((await page.getByTestId("tour").count()) === 1 && (await tags()) > 0, "turning the Guided tour on shows the walkthrough and the Scenario tags");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator("[data-inbox-row]").first().waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector("[data-testid=tour-toggle]")?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 }).catch(() => {});
+  check((await toggle.getAttribute("aria-pressed")) === "true", "an explicit choice to turn the tour on is kept on the next visit");
+  const ok = await page.getByTestId("worklist").getByRole("button", { name: /^Open message from .+, unit .+/ }).count();
+  const none = await page.getByTestId("worklist").getByText("Nothing is waiting for you.").count();
+  check(ok > 0 || none === 1, `the worklist offers one named Open action per message that needs a person (${ok})`);
+  await page.goto(BASE + "/system", { waitUntil: "networkidle" });
+  check(!/demo is doing/i.test(await page.locator("main").innerText()), "/system describes the system, not a demo");
+  await ctx.close();
 }
 if (process.env.E2E_FLOWS !== "0") { await featureChecks({ browser, BASE, check }); await reviewFlows({ browser, BASE, check }); }
 await layoutMatrix({ browser, BASE, check, tolerateApiErrors: process.env.E2E_FLOWS === "0" });
@@ -151,10 +188,10 @@ if (process.env.E2E_FLOWS !== "0") {
   check(await page.getByRole("heading", { name: /^(ready|needs review|escalate only)$/i }).first().isVisible(), "/?m=<id> opens that message's status strip");
   check((await page.locator('[data-inbox-row][aria-current="true"]').count()) === 1, "the selected row is marked aria-current");
   const approve = page.getByRole("button", { name: /^approve$/i });
-  if (await approve.count()) { await approve.click(); await page.getByText(/· recorded\./).first().waitFor(); }
+  if (await approve.count()) { await approve.click(); await page.getByText(/recorded by you at \d\d:\d\d\./).first().waitFor(); }
   await page.reload({ waitUntil: "networkidle" });
-  await page.getByText(/Approved( with your edits)? by you, \d\d:\d\d · recorded\./).first().waitFor({ timeout: 20000 }).catch(() => {});
-  check(await page.getByText(/Approved( with your edits)? by you, \d\d:\d\d · recorded\./).first().isVisible(), "review action persists across reload (recorded)");
+  await page.getByText(/Approval( with your edits)? recorded by you at \d\d:\d\d\./).first().waitFor({ timeout: 20000 }).catch(() => {});
+  check(await page.getByText(/Approval( with your edits)? recorded by you at \d\d:\d\d\./).first().isVisible(), "review action persists across reload (recorded)");
   await page.goto(BASE + "/", { waitUntil: "networkidle" });
   await page.keyboard.press("j");
   check(await page.evaluate(() => document.activeElement?.hasAttribute("data-inbox-row")), "j moves focus to an inbox row");
@@ -174,7 +211,11 @@ if (process.env.E2E_FLOWS !== "0") {
   check((await page.getByRole("dialog").count()) === 0, "Esc closes the sheet");
   check((await page.locator("h1", { hasText: /^Tenant Message Copilot$/ }).count()) === 1, "the title reads exactly Tenant Message Copilot");
   await page.goto(BASE + "/", { waitUntil: "networkidle" });
-  check(await page.getByRole("heading", { name: "Today" }).isVisible() && await page.getByText(/Start with Scenario 2/).isVisible(), "empty detail pane shows the overview with the suggested start");
+  check(await page.getByRole("heading", { name: "Today" }).isVisible() && await page.getByTestId("worklist").isVisible(), "empty detail pane shows the overview with the worklist");
+  // This context has been here before, so the tour is off; the walkthrough appears when the visitor turns it on.
+  check((await page.getByText(/Start with Scenario 2/).count()) === 0, "a returning visitor does not see the walkthrough");
+  await page.getByTestId("tour-toggle").click();
+  check(await page.getByText(/Start with Scenario 2/).isVisible(), "the Guided tour control brings the suggested start back");
   await page.getByRole("button", { name: /A tenant says they paid/ }).first().click(); await page.waitForTimeout(400);
   check(/[?&]m=/.test(page.url()), "a scenario link in the overview opens that message");
   // Opening a stored run: skeleton only, never the live pipeline stepper (checked as soon as the click lands, before the data arrives if possible).

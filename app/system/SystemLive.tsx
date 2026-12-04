@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { SystemStats } from "@/db/system";
 import { Dot } from "../components/ui/Dot";
-import { Table } from "../components/ui/Table";
+import { DataTable } from "../components/ui/Table";
 import { ROUTE_LABEL, usd } from "../lib/format";
 
 const ms = (n: number | null) => (n === null ? "-" : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`);
@@ -52,10 +52,18 @@ export default function SystemLive() {
       <section aria-labelledby="stage-h">
         <h2 id="stage-h" className="text-lg">Latency by stage</h2>
         {s.stages_ms.length === 0 ? <p className="mt-2 text-muted">No runs in the last hour.</p> : (
-          <Table caption="Per-stage latency over the last hour" minWidth={420}>
-            <thead><tr><th scope="col">Stage</th><th scope="col" className="text-right">Count</th><th scope="col" className="text-right">Median</th><th scope="col" className="text-right">95th percentile</th></tr></thead>
-            <tbody>{s.stages_ms.map((x) => <tr key={x.stage}><th scope="row" className="font-normal">{x.stage.replaceAll("_", " ")}</th><td className="text-right font-mono tabular-nums">{x.n}</td><td className="text-right font-mono tabular-nums">{ms(x.p50)}</td><td className="text-right font-mono tabular-nums">{ms(x.p95)}</td></tr>)}</tbody>
-          </Table>
+          <DataTable
+            caption="Per-stage latency over the last hour"
+            minWidth={420}
+            rows={s.stages_ms}
+            rowKey={(x) => x.stage}
+            columns={[
+              { id: "stage", header: "Stage", rowHeader: true, cell: (x) => x.stage.replaceAll("_", " ") },
+              { id: "n", header: "Count", numeric: true, cell: (x) => x.n },
+              { id: "p50", header: "Median", numeric: true, cell: (x) => ms(x.p50) },
+              { id: "p95", header: "95th percentile", numeric: true, cell: (x) => ms(x.p95) },
+            ]}
+          />
         )}
       </section>
 

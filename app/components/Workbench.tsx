@@ -2,7 +2,7 @@
 import { resetNote } from "../lib/reset-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setInboxSnapshot } from "../lib/inbox-snapshot";
-import { setFeedState } from "../lib/feed-state";
+import { holdFeed, setFeedState } from "../lib/feed-state";
 import { describeChanges, mergeRows, watchInbox } from "../lib/live-inbox";
 import type { InboxRow, ReviewActionKind, ReviewRow } from "../lib/types";
 import type { RunState } from "../lib/run-state";
@@ -73,7 +73,8 @@ export default function Workbench() {
   const runsRef = useRef(runs); runsRef.current = runs;
   useEffect(() => {
     if (!inbox) return;
-    return watchInbox({
+    const release = holdFeed();
+    const stop = watchInbox({
       onState: setFeedState,
       onRows: (ev) => {
         const prev = rowsNow.current, next = mergeRows(prev, ev);
@@ -91,6 +92,7 @@ export default function Workbench() {
         }
       },
     });
+    return () => { stop(); release(); };
   }, [inbox === null, refreshRun]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The server answers POST /api/runs at once and finishes the pipeline afterwards. The run is watched over a live stream
