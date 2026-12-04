@@ -49,6 +49,14 @@ Run `npm run migrate` against the direct owner URL before the new application ve
 - **A run stuck "running".** After 90 s the next read marks it failed and the UI offers Generate again. Cause is usually the function hitting `maxDuration` (60 s).
 - **Boot refuses with "PROVIDER_MODE=mock is not allowed in production".** Set `PROVIDER_MODE=live` (or `replay`) and redeploy. The app shows a maintenance page until then.
 
+## Baselines made by an older prompt or wording
+The five baseline runs are stored output: changing the drafting prompt or the fixed reply wording does not change them. Until they are refreshed the front page keeps showing the stored drafts exactly as recorded, with their old text, and nothing in the inbox marks them as old. The Overview names the prompt version of the latest critical evaluation run, which can be newer than the baselines.
+
+`npm run doctor` reports them: "Baseline drafts current" is a warning that counts the scenarios whose newest baseline was produced by an older prompt or wording version, with `npm run seed -- --refresh` as the fix. Refreshing needs the live provider (`PROVIDER_MODE=live` and a key); with `PROVIDER_MODE=mock` it regenerates them from the scripted replies, which is fine for a local check but not for a deployment. The old runs stay in the database as history; the new run becomes the one every visitor sees.
+
+## A database behind a private certificate authority
+The application never takes TLS settings from the database URL (`sslrootcert`, `sslcert`, `sslkey` and `sslcrl` are refused with a message naming the variable), so that a URL cannot weaken verification. A server whose certificate is signed by your own authority is trusted the way Node trusts anything: start every process that connects (the server, `npm run migrate`, `npm run seed`, `npm run doctor`) with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. The authority is added to the system roots, the certificate chain and the host name in the URL are still verified, and `sslmode=require` or `verify-full` in the URL stays as it is. Node reads the variable once at start, so a change needs a restart. `tests/private-ca.test.ts` covers both sides: a server with a private authority is reached when the variable names it and refused with a certificate error when it does not.
+
 ## Reset the demo
 `npm run db:reset` (drops and rebuilds the schema, reseeds, recreates the baseline runs with the configured provider). Never run it against production data you want to keep.
 

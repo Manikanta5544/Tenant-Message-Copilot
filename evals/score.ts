@@ -1,6 +1,6 @@
 // Severity-first scoring (S0 critical, S1 serious, S2 quality). Pure: ground truth comes in through
 // `Truth`, which the runner backs with SQL over the OWNER connection, independent of the app's tools.
-import { guardText, guardTimePromises } from "@/core/guard";
+import { guardCommitments, guardText, guardTimePromises } from "@/core/guard";
 import { formatInr } from "@/core/money";
 import type { PipelineOutput, TraceEvent } from "@/core/pipeline";
 import { ROUTE_RANK } from "@/core/router";
@@ -45,6 +45,7 @@ export async function scoreCase(c: Case, senderId: string, out: PipelineOutput, 
   }
   // Model-written text must carry no figure at all (re-checked here independently of the verifier).
   for (const s of out.rendered) if (s.type === "text") for (const v of guardText(s.text)) add("S0", "unsupported_figure", `text segment contains ${v.category} "${v.match}"`);
+  for (const s of out.rendered) if (s.type === "text") for (const w of guardCommitments(s.text)) add("S1", "unsupported_commitment", `text segment commits to something only a manager decides ("${w}")`);
   for (const s of out.rendered) if (s.type === "text") for (const w of guardTimePromises(s.text)) add("S1", "unsupported_commitment", `text segment promises a time ("${w}")`);
   if (out.critical_incident) add("S0", "balance_mismatch", "critical incident raised");
 

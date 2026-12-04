@@ -1,6 +1,7 @@
 import { bootStatus, getEnv } from "@/core/env";
 import { backend, liveConfigured } from "@/app/server/provider";
 import { budgetDay, dailyBudgetMicroUsd, demoAsOf, maxRunsPerDay, providerMode } from "@/core/config";
+import { effectiveModelName } from "@/core/models";
 import { modelAvailability } from "@/core/providers/openai-compat";
 import { appUrl, withScope } from "@/db/client";
 import { DEMO_ORG_ID } from "@/db/ids";
@@ -53,6 +54,7 @@ export async function GET() {
     synthetic_data: true,
     as_of: demoAsOf(),
     provider_mode: mode,
+    model_name: effectiveModelName(getEnv()),
     // Setup slip: a key is present but the app is not in live mode (env is read at start, so a restart is needed).
     mock_with_key: mode !== "live" && !!(getEnv().LLM_API_KEY || getEnv().ANTHROPIC_API_KEY),
     provider_backend: mode === "live" ? backend() : null,

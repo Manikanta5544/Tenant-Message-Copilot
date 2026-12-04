@@ -1,6 +1,7 @@
 // Behaviour checks for the real-time and keyboard features, in a real browser.
+import { newVisitor } from "./visitor.mjs";
 export async function featureChecks({ browser, BASE, check }) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await newVisitor(browser, { viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   const problems = [];
   page.on("console", (m) => { const t = m.text(); if (["error", "warning"].includes(m.type()) && !/OTS parsing|Failed to decode downloaded font/.test(t)) problems.push(t.slice(0, 160)); });

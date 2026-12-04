@@ -87,6 +87,11 @@ describe("D4 edit validation (guard)", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toMatch(/commitment/);
   });
+  it("accepts a sentence that declines or defers a commitment, and still rejects a grant", () => {
+    expect(checkEditedText("A manager will decide whether a refund applies.", segs).ok).toBe(true);
+    const r = checkEditedText("We will refund it.", segs);
+    expect(r.ok).toBe(false);
+  });
   it("rejects empty text", () => { expect(checkEditedText("   ", segs).ok).toBe(false); });
 });
 

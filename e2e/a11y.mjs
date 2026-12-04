@@ -3,6 +3,7 @@
 import { chromium } from "playwright";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { newVisitor } from "./visitor.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const PAGES = ["/", "/evals", "/about", "/system"];
@@ -14,7 +15,7 @@ const OPTIONS = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a
 const browser = await chromium.launch();
 let checks = 0; const failures = [];
 for (const theme of THEMES) for (const width of WIDTHS) {
-  const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme });
+  const ctx = await newVisitor(browser, { viewport: { width, height: 900 }, colorScheme: theme });
   await ctx.addCookies([{ name: "theme", value: theme, url: BASE }]);
   const page = await ctx.newPage();
   for (const path of PAGES) {

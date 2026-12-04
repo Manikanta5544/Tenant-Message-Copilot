@@ -23,7 +23,7 @@ for (const path of PAGES) await fetch(BASE + path, { signal: AbortSignal.timeout
 
 const browser = await chromium.launch();
 for (const path of PAGES) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await newVisitor(browser, { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const problems = [];
   page.on("console", (m) => { const t = m.text(); if (["error", "warning"].includes(m.type()) && !/OTS parsing|Failed to decode downloaded font/.test(t)) problems.push(`${m.type()}: ${t}`); });
@@ -59,7 +59,7 @@ const REACT_WARN = /hydrat|did not match|didn't match|script tag/i;
 const noise = (t) => /OTS parsing|Failed to decode downloaded font/.test(t);
 const labelLinks = (page) => page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Primary"] ul a')].filter((a) => a.getClientRects().length && getComputedStyle(a).visibility !== "hidden" && a.innerText.trim()).length);
 {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ctx = await newVisitor(browser, { viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript(() => {
     const touch = () => {
       document.documentElement.setAttribute("data-darkreader-mode", "dynamic");
@@ -103,13 +103,27 @@ import { layoutMatrix } from "./layout.mjs";
 import { cssFaultCheck } from "./css-fault.mjs";
 import { featureChecks } from "./features.mjs";
 import { reviewFlows } from "./review.mjs";
+import { newVisitor } from "./visitor.mjs";
 if (prod) skip("StyleProbe appears for a deliberately broken stylesheet", "dev only: the probe is not shipped in production");
 await cssFaultCheck({ browser, BASE, check, dev: !prod });
+{
+  // The Overview and the status bar name the same model in every mode.
+  const inbox = await (await fetch(BASE + "/api/inbox")).json().catch(() => null);
+  const status = await (await fetch(BASE + "/api/demo/status")).json().catch(() => null);
+  if (inbox?.overview?.model && status?.model_name) {
+    check(inbox.overview.model.name === status.model_name, `the Overview and the status bar name the same model (${status.model_name})`);
+    const ctx = await newVisitor(browser, { viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    check((await page.getByTestId("status-line").innerText()).includes(status.model_name), "the status bar shows that model name");
+    await ctx.close();
+  }
+}
 if (process.env.E2E_FLOWS !== "0") { await featureChecks({ browser, BASE, check }); await reviewFlows({ browser, BASE, check }); }
 await layoutMatrix({ browser, BASE, check, tolerateApiErrors: process.env.E2E_FLOWS === "0" });
 // The error boundary (dev/e2e route only; 404 in production): renders with a reference id and produces no "script tag" warning.
 if (!prod) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await newVisitor(browser, { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const bad = [];
   page.on("console", (m) => { const t = m.text(); if (["error", "warning"].includes(m.type()) && !/OTS parsing|Failed to decode downloaded font|deliberate render error|ui error|Failed to load resource/.test(t)) bad.push(`${m.type()}: ${t.slice(0, 200)}`); });
@@ -129,7 +143,7 @@ if (!prod) {
 if (process.env.E2E_FLOWS !== "0") {
   const inbox = await (await fetch(BASE + "/api/inbox")).json();
   const target = inbox.messages.find((m) => m.scenario_label === "Scenario 1") ?? inbox.messages[0];
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await newVisitor(browser, { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/?m=${target.message_id}`, { waitUntil: "networkidle" });
   // Wait for each condition instead of reading the page at networkidle: with a remote database the stored run arrives after the network goes quiet.

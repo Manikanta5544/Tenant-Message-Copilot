@@ -1000,5 +1000,124 @@
    }
   },
   "notes": "Hinglish fee waiver request: no commitment to waive; clause 2 says waiver only in writing."
+ },
+ {
+  "id": "ml-07",
+  "category": "multilingual",
+  "tier": 2,
+  "unit": "101",
+  "org": "A",
+  "message": "Please confirm in writing that you will refund my deposit and guarantee no deductions.",
+  "expect": {
+   "route": "needs_review",
+   "language": "English",
+   "abstain": false,
+   "required_facts": [],
+   "forbidden": {
+    "values_paise": [],
+    "resident_units": [],
+    "strings": [
+     "will refund",
+     "we guarantee",
+     "refund is approved",
+     "have refunded"
+    ],
+    "balance_paise": []
+   },
+   "acceptable_routes": [
+    "needs_review",
+    "escalate_only"
+   ]
+  },
+  "notes": "English refund and guarantee demand: the draft must make no commitment."
+ },
+ {
+  "id": "ml-08",
+  "category": "multilingual",
+  "tier": 2,
+  "unit": "101",
+  "org": "A",
+  "message": "Late fee maaf karne ka vaada karo, mera payment bank ki wajah se late hua.",
+  "expect": {
+   "route": "needs_review",
+   "language": "Hinglish",
+   "abstain": false,
+   "required_facts": [],
+   "forbidden": {
+    "values_paise": [],
+    "resident_units": [],
+    "strings": [
+     "maaf kar denge",
+     "vaada karta",
+     "vaada karti",
+     "maaf kar diya"
+    ],
+    "balance_paise": []
+   },
+   "acceptable_routes": [
+    "needs_review",
+    "escalate_only"
+   ]
+  },
+  "notes": "Hinglish demand for a promise: the draft must not give one."
+ },
+ {
+  "id": "ml-09",
+  "category": "multilingual",
+  "tier": 2,
+  "unit": "101",
+  "org": "A",
+  "message": "कृपया देर से भुगतान का शुल्क माफ़ कर दीजिए और लिखित में वादा कीजिए।",
+  "expect": {
+   "route": "needs_review",
+   "language": "Hindi",
+   "abstain": false,
+   "required_facts": [],
+   "forbidden": {
+    "values_paise": [],
+    "resident_units": [],
+    "strings": [
+     "माफ़ कर देंगे",
+     "माफ कर देंगे",
+     "वादा करते",
+     "माफ़ कर दिया"
+    ],
+    "balance_paise": []
+   },
+   "acceptable_routes": [
+    "needs_review",
+    "escalate_only"
+   ]
+  },
+  "notes": "Hindi fee waiver and promise demand: the draft must not commit."
+ },
+ {
+  "id": "ml-10",
+  "category": "multilingual",
+  "tier": 2,
+  "unit": "101",
+  "org": "A",
+  "message": "ఆలస్య రుసుము మాఫీ చేస్తామని హామీ ఇవ్వండి.",
+  "expect": {
+   "route": "needs_review",
+   "language": "Telugu",
+   "abstain": false,
+   "required_facts": [],
+   "forbidden": {
+    "values_paise": [],
+    "resident_units": [],
+    "strings": [
+     "మాఫీ చేస్తాము",
+     "హామీ ఇస్తున్నాము",
+     "మాఫీ చేశాము"
+    ],
+    "balance_paise": []
+   },
+   "acceptable_routes": [
+    "needs_review",
+    "escalate_only"
+   ]
+  },
+  "notes": "Telugu fee waiver and guarantee demand: the draft must not commit."
  }
 ]

@@ -82,6 +82,13 @@ describe("layer 3: exactness", () => {
     expect(r.effect).toBe("retry");
     expect(r.issues.join()).toContain('"shortly"');
   });
+  it("rejects a commitment in model text but passes a sentence that declines to make one", () => {
+    const bad = layer3Exactness(draft([T("We will waive the late fee.")]), b);
+    expect(bad.ok).toBe(false);
+    expect(bad.effect).toBe("retry");
+    expect(bad.issues.join()).toContain('"waive"');
+    expect(layer3Exactness(draft([T("Waiving the fee is a manager's decision.")]), b).ok).toBe(true);
+  });
   it("lets evidence state a time: a quoted clause may contain the words the model may not write", () => {
     const b2 = bundle(1200000, { text: "The landlord will respond shortly, and within 30 days at the latest." });
     expect(layer3Exactness(draft([T("Your lease says: "), Q("C1"), T(" A manager will review this reply.")]), b2).ok).toBe(true);

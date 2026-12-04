@@ -24,7 +24,7 @@ export function resolveTls(url, variable) {
   const host = u.hostname || (u.searchParams.get("host")?.startsWith("/") ? "localhost" : "");
   const requested = u.searchParams.get("sslmode");
   for (const k of OVERRIDING) {
-    if (u.searchParams.has(k)) throw new DbUrlError(`${variable} sets ${k}, which is not supported: TLS settings are applied by the application. Remove ${k} from the URL (a publicly trusted certificate, as Neon and other managed hosts use, needs nothing else).`);
+    if (u.searchParams.has(k)) throw new DbUrlError(`${variable} sets ${k}, which is not supported: TLS settings are applied by the application. Remove ${k} from the URL (a publicly trusted certificate, as Neon and other managed hosts use, needs nothing else). A database behind a private certificate authority is reached by starting the process with NODE_EXTRA_CA_CERTS set to the authority's file; see docs/RUNBOOK.md.`);
   }
   if (requested !== null && !VERIFIED.has(requested) && !REFUSED.has(requested)) throw new DbUrlError(`${variable} has sslmode=${requested}, which is not a Postgres SSL mode. Use verify-full.`);
   if (isLoopback(host)) {

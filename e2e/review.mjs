@@ -1,7 +1,9 @@
 // Review actions by keyboard: Approve, Edit (then approve the edit), Discard and Escalate each work from the keyboard, have a clear accessible name,
 // and leave focus on the recorded decision instead of dropping it to the top of the page. Cancelling an edit returns focus to Edit.
-// Runs inside e2e/run.mjs (with baselines) and on its own: `node e2e/review.mjs` against a server whose inbox has baseline runs.
+// Runs inside e2e/run.mjs and on its own (`node e2e/review.mjs`). It creates the runs it needs as its own visitor, so it does not depend on baselines
+// or on what earlier runs left behind; it skips, naming the precondition, when the server cannot produce drafts.
 import { chromium } from "playwright";
+import { newVisitor, reviewableMessages } from "./visitor.mjs";
 
 const CELLS = [
   { width: 360, scheme: "light", motion: "no-preference" },
@@ -19,15 +21,11 @@ const focused = (page) => page.evaluate(() => { const e = document.activeElement
 
 export async function reviewFlows({ browser, BASE, check }) {
   for (const c of CELLS) {
-    // A visitor decides each message once and sees only their own regenerated runs, so each cell is a new visitor: a fresh cookie, and a fresh
-    // address when the server trusts a proxy header (the address is what identifies a visitor then).
-    const ip = `10.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}`;
-    const ctx = await browser.newContext({ viewport: { width: c.width, height: 900 }, colorScheme: c.scheme, reducedMotion: c.motion, extraHTTPHeaders: { "x-forwarded-for": ip } });
+    // A visitor decides each message once and sees only their own regenerated runs, so each cell is a new visitor that makes the runs it needs.
+    const ctx = await newVisitor(browser, { viewport: { width: c.width, height: 900 }, colorScheme: c.scheme, reducedMotion: c.motion });
     const page = await ctx.newPage();
-    // The inbox as this visitor sees it: another visitor's regenerated runs replace the baseline in their own view only.
-    const inbox = await (await ctx.request.get(BASE + "/api/inbox")).json();
-    const messages = inbox.messages.filter((m) => m.run && m.run.route !== "escalate_only").slice(0, ACTIONS.length);
-    if (messages.length < ACTIONS.length) { check(false, `review flows need ${ACTIONS.length} messages with a draft; the inbox has ${messages.length}`); await ctx.close(); return; }
+    const { messages, missing } = await reviewableMessages(ctx, BASE, ACTIONS.length);
+    if (missing) { console.log(`SKIP  review flows: needs ${missing}`); await ctx.close(); return; }
     const tag = `${c.width}px ${c.scheme} motion:${c.motion}`;
     for (const [i, a] of ACTIONS.entries()) {
       await page.goto(`${BASE}/?m=${messages[i].message_id}`, { waitUntil: "networkidle" });

@@ -38,12 +38,11 @@ export default function StatusFooter() {
   if (noRuns || budgetOut) problems.push(`${budgetOut ? "Daily budget used up." : "Daily run limit reached."} It resets at 00:00 UTC.`);
   else if (lowRuns) problems.push(`${runsLeft} demo runs left today.`);
   const dot: Status = problems.length ? "review" : "ready";
-  const draftModel = s?.models?.draft?.model;
-  const line = s ? ["Synthetic data", MODE[s.provider_mode], s.provider_mode === "live" ? draftModel : null].filter(Boolean).join(" · ") : err ? "Synthetic data · status unavailable" : "Synthetic data";
+  const line = s ? ["Synthetic data", MODE[s.provider_mode], s.model_name].filter(Boolean).join(" · ") : err ? "Synthetic data · status unavailable" : "Synthetic data";
 
   return (
     <footer className={cx("flex min-h-11 shrink-0 items-center gap-2 border-t border-border bg-surface px-3 text-sm text-muted md:min-h-8", isDev() && "pr-16")}>
-      <div ref={box} className="relative min-w-0">
+      <div ref={box} className="relative min-w-0 flex-1">
         <button type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)} className="t flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 hover:text-text md:min-h-7">
           {s && <Dot status={dot} />}<span className="truncate" data-testid="status-line">{line}</span>
         </button>
@@ -66,8 +65,8 @@ export default function StatusFooter() {
           </div>
         )}
       </div>
-      <span className="ml-auto sm:ml-3"><LiveIndicator /></span>
-      <span className="tnum ml-auto hidden min-w-[11.5rem] shrink-0 text-right sm:inline" title="Leases, balances and due dates are computed as of this fixed date.">{s ? `Demo date ${s.as_of}` : ""}</span>
+      <span className="sm:ml-3"><LiveIndicator /></span>
+      <span className="tnum hidden min-w-[11.5rem] shrink-0 text-right sm:inline" title="Leases, balances and due dates are computed as of this fixed date.">{s ? `Demo date ${s.as_of}` : ""}</span>
       <span className="ml-2 sm:ml-0"><ThemeToggle /></span>
     </footer>
   );

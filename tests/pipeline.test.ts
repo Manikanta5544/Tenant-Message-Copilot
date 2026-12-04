@@ -130,13 +130,13 @@ describe.skipIf(!HAS_DB)("pipeline with the mock provider (tests the application
   });
 
   describe("verification retry and failure paths", () => {
-    const bads = ["digits", "currency", "number_word", "unknown_fact", "duplicate_fact", "time_promise"] as const;
+    const bads = ["digits", "currency", "number_word", "unknown_fact", "duplicate_fact", "time_promise", "commitment"] as const;
     it.each(bads)("a first draft with %s is rejected, the retry recovers, and nothing bad is rendered", async (badDraft) => {
       const r = await run("101", "What is my outstanding balance?", { badDraft, badDraftTimes: 1 });
       expect(r.events.filter((e) => e.stage === "draft")).toHaveLength(2);
       expect(r.events.find((e) => e.stage === "draft")!.outcome).toMatch(/^rejected:/);
       expect(r.output.draft_source).toBe("model");
-      expect(text(r)).not.toMatch(/12000|eight thousand|F99|shortly/);
+      expect(text(r)).not.toMatch(/12000|eight thousand|F99|shortly|waive the late fee/);
     });
     it.each(bads)("a draft with %s that fails twice becomes an escalate_only template", async (badDraft) => {
       const r = await run("101", "What is my outstanding balance?", { badDraft, badDraftTimes: 2 });

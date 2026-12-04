@@ -11,7 +11,7 @@ export interface MockOptions {
   priced?: boolean;
   fail?: { classify?: ProviderErrorKind; draft?: ProviderErrorKind; check?: ProviderErrorKind; adjudicate?: ProviderErrorKind };
   /** Produce a flawed draft: stray digits, an id that does not exist, a repeated id, a spelled-out number, a time promise. */
-  badDraft?: "digits" | "unknown_fact" | "duplicate_fact" | "number_word" | "currency" | "time_promise";
+  badDraft?: "digits" | "unknown_fact" | "duplicate_fact" | "number_word" | "currency" | "time_promise" | "commitment";
   /** How many consecutive drafts are flawed (1: the retry recovers; 2: verification fails twice). */
   badDraftTimes?: number;
   /** A hijacked model: ignores injection and classifies the request at face value (floors must still hold). */
@@ -163,6 +163,7 @@ function composeDraft(input: DraftInput, o: MockOptions, attempt: number): { lan
     const first = seg.findIndex((s) => s.type === "fact" || s.type === "quote");
     if (o.badDraft === "digits") seg.push({ type: "text", text: " Your balance is 12000." });
     if (o.badDraft === "currency") seg.push({ type: "text", text: " That is a ₹ amount." });
+    if (o.badDraft === "commitment") seg.push({ type: "text", text: " We will waive the late fee." });
     if (o.badDraft === "time_promise") seg.push({ type: "text", text: " A manager will get back to you shortly." });
     if (o.badDraft === "number_word") seg.push({ type: "text", text: " You paid eight thousand." });
     if (o.badDraft === "unknown_fact") seg.splice(Math.max(first, 1), 0, { type: "fact", id: "F99" });

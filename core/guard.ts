@@ -122,3 +122,63 @@ export function guardTimePromises(input: string): string[] {
 }
 
 export const guardPasses = (text: string): boolean => guardText(text).length === 0;
+
+// A commitment grants, waives or promises something only a manager may decide (a refund, a waived fee, a guarantee). The words alone are not the
+// problem: "Waiving the fee is a manager's decision" names the same subject while declining to commit. So a word is a hit only when its sentence
+// does not decline, defer, ask or repeat the tenant, unless the sentence also grants it ("you asked about a refund, and we will refund it").
+const COMMITMENT_WORDS = [
+  "promis\\w*", "guarantee[sd]?", "assure[sd]?", "waive[sd]?", "waiving", "waiver", "refund\\w*", "will not charge", "won't charge", "no (?:late )?fees?",
+  "no charge", "free of charge", "compensat\\w+", "reimburs\\w+", "forgiv\\w+", "write off", "reverse the (?:charge|fee)", "discount\\w*",
+  "vaada", "vada", "wada", "maaf kar\\w*", "maafi", "wapas kar\\w*", "paisa wapas", "muft", "koi (?:charge|fee) nahi", "fee nahi lagegi", "pakka",
+];
+// Indic stems take suffixes (హామీని, वादे), so they match by prefix.
+const COMMITMENT_STEMS = [
+  "वादा", "गारंटी", "माफ", "रिफंड", "वापस कर", "मुआवज", "भरपाई", "मुफ्त", "शुल्क नहीं", "कोई चार्ज नहीं", "छूट",
+  "హామీ", "మాఫీ", "రీఫండ్", "తిరిగి చెల్లి", "పరిహారం", "ఉచితం", "ఛార్జీ ఉండదు", "రుసుము ఉండదు", "రద్దు చేస్తా", "మినహాయింపు",
+];
+const COMMITMENT = new RegExp(
+  `${B([...COMMITMENT_WORDS].sort((a, b) => b.length - a.length).map(phrase).join("|"))}|(?<![\\p{L}\\p{M}\\p{N}])(?:${COMMITMENT_STEMS.map(phrase).join("|")})`,
+  "giu",
+);
+const DECLINES = new RegExp(
+  [
+    B("whether|if|unless|depends?|decisions?|cannot|can't|can not|unable|not able|(?:no|not an?) (?:promise|guarantee)|(?:decide|decides|deciding) (?:whether|if)|to decide"),
+    "faisla|decide karenge|ya nahi|agar|kya|nahi kar sakte|nahi de sakte|vaada nahi|guarantee nahi",
+    "निर्णय|तय करेंगे|या नहीं|अगर|क्या|नहीं कर सकते|नहीं दे सकते|वादा नहीं|गारंटी नहीं",
+    "నిర్ణయ|లేదో|ఇవ్వలేము|చేయలేము|అయితే",
+  ].join("|"),
+  "iu",
+);
+const REPEATS_TENANT = new RegExp(
+  [
+    B("you (?:asked|mentioned|wrote|said|requested|wanted|want|are asking|were asking|'re asking)|your (?:request|question|message|query)|asked about|request for"),
+    "aapne|aapki request|aapka sawaal",
+    "आपने|आपका अनुरोध|आपका प्रश्न",
+    "మీరు .{0,30}(?:అడిగారు|రాశారు|కోరారు)|మీ అభ్యర్థన|మీ ప్రశ్న",
+  ].join("|"),
+  "iu",
+);
+const GRANTS = new RegExp(
+  [
+    B("(?:we|i|manager|management|landlord)(?:'ll| will| shall| can| are going to)\\s+(?:\\w+\\s+){0,2}(?:waive|refund|reimburse|compensate|credit|forgive|reverse)"),
+    B("(?:has|have|been|is|are|was|were)\\s+(?:been\\s+)?(?:approved|granted|waived|refunded|reversed|issued)"),
+    "kar (?:denge|dunga|dungi|diya|di)\\b|ho jayega|mil jayega",
+    "कर (?:देंगे|दूँगा|दूंगी|दिया|दी)|मंज़ूर हो गया|मंजूर हो गया",
+    "చేస్తాము|ఇస్తాము|ఇస్తున్నాము|ఆమోదించబడింది|ఉండదు",
+  ].join("|"),
+  "iu",
+);
+
+/** The commitment words in model-written text, in order of appearance, without repeats. */
+export function guardCommitments(input: string): string[] {
+  const text = input.normalize("NFKC").replace(INVISIBLE, "");
+  const found = new Set<string>();
+  for (const [sentence] of text.matchAll(/[^.!?।\n;]+[.!?।\n;]*/gu)) {
+    const hits = [...sentence.matchAll(COMMITMENT)].map((m) => m[0].replace(/\s+/g, " ").toLowerCase());
+    if (!hits.length) continue;
+    if (sentence.includes("?") || DECLINES.test(sentence)) continue;
+    if (REPEATS_TENANT.test(sentence) && !GRANTS.test(sentence)) continue;
+    for (const h of hits) found.add(h);
+  }
+  return [...found];
+}

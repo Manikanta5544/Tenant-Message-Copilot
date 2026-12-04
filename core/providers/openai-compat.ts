@@ -1,4 +1,5 @@
 import { parseEnv, rawEnv, type RawEnv } from "../env";
+import { effectiveModels } from "../models";
 // Provider for any OpenAI-compatible chat-completions endpoint: Groq, OpenRouter, Together, Gemini's
 // OpenAI endpoint, a local Ollama or vLLM server. Structured output uses JSON mode plus the JSON
 // schema in the prompt (the most widely supported option); the pipeline re-validates everything, so a
@@ -141,17 +142,14 @@ function stripFence(s: string): string {
   return (m ? m[1]! : s).trim();
 }
 
-/** Default model IDs are what Groq lists today (the Llama 3.x IDs were shut down 16 Aug 2026). UNVERIFIED against your account: run `npm run models` to list what your key can use. */
-export const DEFAULT_MODELS = { fast: "openai/gpt-oss-20b", strong: "openai/gpt-oss-120b" };
 
 export function openAICompatFromEnv(raw: RawEnv = rawEnv()): OpenAICompatProvider {
   const env = parseEnv(raw, { crossCheck: false });
-  const model = env.LLM_MODEL ?? DEFAULT_MODELS.strong;
   llmLimiter.configure(env.LLM_MAX_CONCURRENCY, env.LLM_QUEUE_WAIT_MS);
   return new OpenAICompatProvider({
     baseUrl: env.LLM_BASE_URL,
     apiKey: env.LLM_API_KEY ?? "",
-    models: { triage: env.LLM_MODEL_TRIAGE ?? env.LLM_MODEL_FAST ?? DEFAULT_MODELS.fast, draft: env.LLM_MODEL_DRAFT ?? model, check: env.LLM_MODEL_CHECK ?? env.LLM_MODEL_FAST ?? DEFAULT_MODELS.fast },
+    models: effectiveModels(env),
     prices: env.LLM_PRICES_JSON ? JSON.parse(env.LLM_PRICES_JSON) : undefined,
     jsonMode: env.LLM_JSON_MODE !== "false",
     reasoningEffort: env.LLM_REASONING_EFFORT,

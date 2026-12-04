@@ -1,6 +1,7 @@
 // Layout matrix: which layout is active at each width, rail vs top bar, no horizontal overflow, evidence docked from 1360 px else a sheet.
 // Runs inside e2e/run.mjs and on its own (CI on windows-latest: `node e2e/layout.mjs` against `next start`, no database needed).
 import { chromium } from "playwright";
+import { newVisitor } from "./visitor.mjs";
 const noise = (t) => /OTS parsing|Failed to decode downloaded font/.test(t);
 const labelLinks = (page) => page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Primary"] ul a')].filter((a) => a.getClientRects().length && getComputedStyle(a).visibility !== "hidden" && a.innerText.trim()).length);
 
@@ -16,6 +17,26 @@ const EXT = () => {
   document.addEventListener("DOMContentLoaded", touch);
 };
 
+const STATUS = { demo_mode: true, synthetic_data: true, as_of: "2026-11-19", provider_mode: "live", model_name: "openai/gpt-oss-120b", provider_backend: "groq", mock_with_key: false, provider: "reachable", models: null, budget: { day: "2026-11-19", cap_micro_usd: 1000000, remaining_micro_usd: 900000, runs_used: 3, runs_cap: 100 } };
+
+/** The status text arrives after the page has painted and is longer than the placeholder. The controls beside it must not move when it does. */
+export async function statusBarStability({ browser, BASE, check, widths }) {
+  for (const w of widths) {
+    const ctx = await newVisitor(browser, { viewport: { width: w, height: 900 } });
+    const page = await ctx.newPage();
+    await page.route("**/api/demo/status", async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(STATUS) }); });
+    await page.goto(BASE + "/", { waitUntil: "domcontentloaded" });
+    const boxes = () => page.evaluate(() => ["footer button[aria-label]", "footer span[title^=\"Leases\"]"].map((q) => document.querySelector(q)?.getBoundingClientRect()).map((r) => r ? [Math.round(r.x), Math.round(r.width)] : null).concat([(() => { const r = document.querySelector("[data-testid=live-state]")?.getBoundingClientRect(); return r ? Math.round(r.right) : null; })()]));
+    const line = page.getByTestId("status-line");
+    await line.waitFor({ state: "attached" });
+    check((await line.innerText()) === "Synthetic data", `${w}px: the status bar starts with the short placeholder`);
+    const before = await boxes();
+    await page.waitForFunction(() => /gpt-oss-120b/.test(document.querySelector("[data-testid=status-line]")?.textContent ?? ""), null, { timeout: 8000 });
+    check(JSON.stringify(await boxes()) === JSON.stringify(before), `${w}px: the controls beside the status text, including the right edge of the feed state, do not move when it arrives (${JSON.stringify(before)})`);
+    await ctx.close();
+  }
+}
+
 /** Layout matrix: every width, device pixel ratio 1 and 2, root font 16 and 24 px, with extension attributes injected.
  *  Per cell: data-layout, rail or top bar, one pane at a time on phones, no horizontal overflow, no console error or warning.
  *  A px breakpoint means the enlarged root font must NOT change which layout is active. */
@@ -27,7 +48,7 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
   const bad = [];
   for (const w of widths) for (const dsf of quick ? [1] : [1, 2]) for (const font of quick ? [16] : [16, 24]) {
     const tag = `${w}px dpr${dsf} font${font}`;
-    const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, deviceScaleFactor: dsf });
+    const ctx = await newVisitor(browser, { viewport: { width: w, height: 900 }, deviceScaleFactor: dsf });
     await ctx.addInitScript(EXT);
     const page = await ctx.newPage();
     const probs = [];
@@ -71,6 +92,7 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
     check(failed.length === 0 && probs.length === 0, `${tag}: ${ok.length} layout checks${failed.length ? " FAILED: " + failed.join("; ") : ""}${probs.length ? " console: " + JSON.stringify(probs.slice(0, 2)) : ""}`);
     await ctx.close();
   }
+  await statusBarStability({ browser, BASE, check, widths });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("layout.mjs")) {
