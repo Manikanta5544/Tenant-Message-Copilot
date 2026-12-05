@@ -51,7 +51,7 @@ check((await b.page.getByTestId("inbox-announcer").getAttribute("aria-live")) ==
 
 // The stream refused (as at the stream cap): the page keeps working by polling and says so.
 const c = await open((r) => r.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: "too many live streams", code: "stream_cap" }) }), mine);
-await c.page.getByTestId("live-state").getByText("Checking every 3 s").waitFor({ timeout: 10_000 });
+await c.page.getByTestId("live-state").getByText("Updates every 3 s").waitFor({ timeout: 10_000 });
 check(true, "when the stream is refused the indicator says the page is checking every 3 s");
 const text2 = `Poll check ${Date.now()}: can I get a parking sticker?`;
 const t1 = Date.now();

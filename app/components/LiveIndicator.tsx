@@ -7,7 +7,7 @@ const VIEW: Record<FeedState, { status: Status; label: string; title: string }> 
   live: { status: "ready", label: "Live", title: "Changes from other tabs and people appear within a second." },
   connecting: { status: "none", label: "Connecting", title: "Opening the live connection." },
   reconnecting: { status: "review", label: "Reconnecting", title: "The live connection dropped. The inbox updates again as soon as it is back." },
-  polling: { status: "none", label: "Checking every 3 s", title: "The live connection is not available here, so the inbox checks for changes every 3 seconds." },
+  polling: { status: "none", label: "Updates every 3 s", title: "The live connection is not available here, so the inbox checks for changes every 3 seconds." },
 };
 
 /** Connection state of the live inbox. The shape of the dot and the word carry the state, not the colour. */

@@ -1,13 +1,18 @@
 import type { Seg } from "./types";
 export const plainText = (segs: Seg[]) => segs.map((s) => s.text).join("");
 export const usd = (micro: number) => (micro / 1e6).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 });
+/** Past a week a relative age reads as neglect ("16 d ago" on a demo inbox); the date it arrived is the honest thing to show. */
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const WEEK_S = 7 * 86400;
 export const ago = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s >= WEEK_S) return shortDate(iso);
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
 };
 /** Short relative time for dense rows: "now", "5m", "3h", "2d". */
 export const agoShort = (iso: string) => {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s >= WEEK_S) return shortDate(iso);
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
 };
 export const INTENT_LABEL: Record<string, string> = {

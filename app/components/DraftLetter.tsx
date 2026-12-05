@@ -111,7 +111,7 @@ export default function DraftLetter({ run, segs, facts, num, reviews, hot, onHot
             </div>
           )}
 
-          <div className="mt-6 border-t border-border pt-3">
+          <div className="sticky bottom-0 z-10 mt-6 border-t border-border bg-bg pb-3 pt-3" data-testid="decision-bar">
             {error && <p role="alert" className="mb-2 border-l-2 border-escalate-line pl-3 text-base text-escalate">{error}</p>}
             {decided ? (
               <p ref={status} tabIndex={-1} role="status" className={cx("border-l-2 pl-3 text-base", decided.action === "approved" || decided.action === "edited" ? "border-ready-line" : "border-border-strong")}>

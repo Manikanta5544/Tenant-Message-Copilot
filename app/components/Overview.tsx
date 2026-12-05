@@ -67,10 +67,9 @@ export default function Overview({ rows, facts, onSelect }: { rows: InboxRow[]; 
       </section>
 
       <div className="mt-4 border-t border-border pt-3 text-base" data-reserve data-testid="overview-facts">
+        {/* No saved run: nothing to report, so the line stays out of the first screen (the space is kept, so nothing moves when one arrives). */}
         <p className="min-h-6">
-          <span className="text-muted">Last eval gate </span>
-          {ev ? <Link href="/evals" className="font-medium text-accent underline underline-offset-4">{ev.gate_ok ? "Pass" : "Fail"} {ev.passed}/{ev.total}</Link> : <Link href="/evals" className="text-accent underline underline-offset-4">no run yet</Link>}
-          {ev && <span className="text-muted"> ({ev.mode}, prompt {ev.prompt_version}, {day(ev.at)})</span>}
+          {ev && <><span className="text-muted">Last eval gate </span><Link href="/evals" className="font-medium text-accent underline underline-offset-4">{ev.gate_ok ? "Pass" : "Fail"} {ev.passed}/{ev.total}</Link><span className="text-muted"> ({ev.mode}, prompt {ev.prompt_version}, {day(ev.at)})</span></>}
         </p>
         <p className="min-h-6">{facts && <><span className="text-muted">Model </span>{facts.model.name} <span className="text-muted">({MODE_WORD[facts.model.mode]})</span></>}</p>
         <p className="mt-1 text-sm text-muted">Every reply is a draft for a property manager. Nothing is ever sent to a tenant. All residents, leases and payments are synthetic.</p>
