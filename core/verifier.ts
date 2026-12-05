@@ -52,6 +52,25 @@ export function layer2Evidence(draft: Draft, bundle: EvidenceBundle, ctx: Eviden
   return issues.length ? { layer: 2, name: "evidence", ok: false, effect: "retry", issues } : pass(2, "evidence");
 }
 
+/** The only evidence-layer issue that a draft can be completed for: a required kind of fact it did not reference. */
+export const MISSING_KIND = /^draft must reference a \w+ fact$/;
+
+/** Adds the first fact of each required kind that the draft leaves out, before its closing sentence. The text of a fact is rendered by code from the evidence,
+ *  so nothing the model wrote is changed and nothing new is claimed. */
+export function completeDraft(draft: Draft, bundle: EvidenceBundle, requiredKinds: FactKind[]): Draft {
+  const used = new Set(draft.segments.flatMap((s) => (s.type === "text" ? [] : [s.id])));
+  const have = new Set(draft.segments.flatMap((s) => (s.type === "text" ? [] : [bundle.facts.find((f) => f.id === s.id)?.kind])));
+  const added: Draft["segments"] = [];
+  for (const k of requiredKinds) {
+    if (have.has(k)) continue;
+    const f = bundle.facts.find((x) => x.kind === k && !used.has(x.id));
+    if (f) added.push({ type: "text", text: " " }, { type: "fact", id: f.id });
+  }
+  const last = draft.segments[draft.segments.length - 1];
+  const at = last?.type === "text" ? draft.segments.length - 1 : draft.segments.length;
+  return { ...draft, segments: [...draft.segments.slice(0, at), ...added, ...draft.segments.slice(at)] };
+}
+
 export function layer3Exactness(draft: Draft, bundle: EvidenceBundle): LayerResult {
   const issues: string[] = [];
   let critical = false;

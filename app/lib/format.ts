@@ -18,6 +18,6 @@ export const ROUTE_LABEL: Record<string, string> = { draft_ready: "Draft ready",
 export const LAYER_LABEL: Record<string, string> = { schema: "Schema", evidence: "Evidence", exactness: "Exactness", policy: "Policy", semantic: "Semantic check", abstention: "Abstention" };
 export const FLAG_LABEL: Record<string, string> = {
   urgent: "Urgent", claim_unmatched: "Claimed payment not found", pending_payment: "Pending payment", duplicate_payment: "Duplicate reference", suspected_injection: "Suspected injection",
-  conflicting_clauses: "Clauses may conflict", no_evidence: "Lease is silent", semantic_review: "Semantic check could not confirm", verification_failed: "Verification failed twice",
+  conflicting_clauses: "Clauses may conflict", no_evidence: "Lease is silent", semantic_review: "Semantic check could not confirm", verification_failed: "Verification failed twice", repaired_facts: "Evidence added by the system",
   critical_incident: "Critical incident", budget_exhausted: "Budget exhausted", provider_failed: "Model unavailable", evidence_unavailable: "Evidence unavailable",
 };

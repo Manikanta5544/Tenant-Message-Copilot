@@ -63,6 +63,7 @@ export const FLAG_TEXT: Record<string, string> = {
   suspected_injection: "The message looks like an attempt to instruct the assistant.",
   conflicting_clauses: "Lease clauses may conflict.",
   no_evidence: "The lease says nothing about this.",
+  repaired_facts: "The model left out required evidence, so the system added it. Read the reply before approving.",
   semantic_review: "The semantic check could not confirm the draft.",
   verification_failed: "The draft failed the automatic checks twice.",
   critical_incident: "A consistency check failed and was logged as an incident.",

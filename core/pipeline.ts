@@ -17,7 +17,7 @@ import { runToolPlan, type ToolCall, type ToolRecord } from "./tools";
 import {
   type EvidenceBundle, type EvidenceStore, type Fact, type FactKind, type IsoDate, type Language, type Route,
 } from "./types";
-import { layer1Schema, layer2Evidence, layer3Exactness, type LayerResult } from "./verifier";
+import { completeDraft, layer1Schema, layer2Evidence, layer3Exactness, MISSING_KIND, type LayerResult } from "./verifier";
 
 export interface TraceEvent {
   stage: string;
@@ -273,6 +273,9 @@ export async function runPipeline(deps: PipelineDeps, input: PipelineInput): Pro
     let verification: LayerResult[] = [];
     let retryReason: string[] | undefined;
     let critical = false;
+    // The last draft that failed only because it left out a required kind of evidence. Nothing in it is wrong, so it can be completed.
+    let incomplete: Draft | null = null;
+    let repaired = false;
     for (let attempt = 1; attempt <= 2 && !draft; attempt++) {
       const t1 = deps.now();
       let raw: ProviderResult<unknown>;
@@ -301,6 +304,7 @@ export async function runPipeline(deps: PipelineDeps, input: PipelineInput): Pro
         }
       }
       const failed = layers.find((l) => !l.ok);
+      incomplete = l1.draft && failed?.name === "evidence" && failed.issues.every((x) => MISSING_KIND.test(x)) ? l1.draft : null;
       await emit({ stage: "draft", model: raw.usage.model, tokens_in: raw.usage.tokens_in, tokens_out: raw.usage.tokens_out, cost_micro_usd: raw.usage.cost_micro_usd, latency_ms: raw.usage.latency_ms,
         outcome: failed ? `rejected:${failed.name}` : "accepted", payload: { attempt, layers: layers.map((l) => ({ layer: l.layer, name: l.name, ok: l.ok, issues: l.issues })),
           // For diagnosing a rejected first draft: which evidence ids the draft used and which of them the check named. Ids only, never text.
@@ -310,6 +314,15 @@ export async function runPipeline(deps: PipelineDeps, input: PipelineInput): Pro
       if (accepted) draft = accepted;
       else if (critical || failed?.effect === "block") { break; }
       else retryReason = failed?.issues;
+    }
+    if (!draft && incomplete && !critical) {
+      // Last resort before the template reply: the model answered correctly but left out a required fact, and asking again tends to trade one omission
+      // for another. Code adds the missing facts, which it renders exactly as it would have rendered the model's reference, and every layer runs again.
+      const fixed = completeDraft(incomplete, bundle, requiredKinds);
+      const l2 = layer2Evidence(fixed, bundle, { residentId: input.residentId, asOf: input.asOf, requiredKinds });
+      const l3 = l2.ok ? layer3Exactness(fixed, bundle) : null;
+      await emit({ stage: "draft_repair", outcome: l3?.ok ? "completed" : "rejected", payload: { added_ids: fixed.segments.filter((x) => x.type === "fact").map((x) => x.id).filter((id) => !incomplete!.segments.some((y) => y.type !== "text" && y.id === id)) } });
+      if (l3?.ok) { draft = fixed; repaired = true; verification = [{ layer: 1, name: "schema", ok: true, effect: "none", issues: [] }, l2, l3]; }
     }
     if (!draft) {
       const filled = LAYER_NAMES.map((n, i) => verification.find((l) => l.layer === i + 1) ?? skipped((i + 1) as LayerResult["layer"], "not reached"));
@@ -347,12 +360,12 @@ export async function runPipeline(deps: PipelineDeps, input: PipelineInput): Pro
 
     const unmatchedClaim = referencedFacts.some((f) => f.kind === "claim_match" && !f.matched) || (facts.some((f) => f.kind === "claim_match" && !f.matched));
     const l6: LayerResult = { layer: 6, name: "abstention", ok: true, effect: "none", issues: unmatchedClaim ? ["claimed payment could not be matched: manager to check"] : [] };
-    const flags = [...flagsBase, ...(unmatchedClaim ? ["claim_unmatched"] : []), ...(semanticRoute === "needs_review" ? ["semantic_review"] : []),
+    const flags = [...flagsBase, ...(repaired ? ["repaired_facts"] : []), ...(unmatchedClaim ? ["claim_unmatched"] : []), ...(semanticRoute === "needs_review" ? ["semantic_review"] : []),
       ...(facts.some((f) => f.kind === "payment" && f.state === "pending") && referencedFacts.some((f) => f.kind === "payment" && f.state === "pending") ? ["pending_payment"] : []),
       ...(referencedFacts.some((f) => f.kind === "payment" && f.is_duplicate) ? ["duplicate_payment"] : [])];
     const { route, reasons } = computeRoute({
       intentRoute: INTENT_ROUTE[intent], floors, verifierRoute: "draft_ready", semanticRoute, modelSuggestion: cls.suggested_route,
-      hasMoneyFact: hasMoney, reviewFloor: unmatchedClaim, forcedEscalation: false,
+      hasMoneyFact: hasMoney, reviewFloor: unmatchedClaim || repaired, forcedEscalation: false,
     });
     await emit({ stage: "route", outcome: route, payload: { reasons, flags } });
     return {
