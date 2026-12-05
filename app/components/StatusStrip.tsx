@@ -57,6 +57,14 @@ export function Notices({ run, onGenerate }: { run: RunView; onGenerate: () => v
 
 /** Escalate-only: the draft is replaced by a plain statement and the matched reason. No empty card. */
 export function EscalationStatement({ run }: { run: RunView }) {
+  const kind = escalationKind(run.route_reasons, run.flags);
+  // The model wrote a draft that failed the checks twice. That is not a rule that matched the tenant's message, so it is not called one.
+  if (kind === "Draft did not pass the checks") return (
+    <section aria-label="Escalation" className="mt-4 max-w-prose" role="note">
+      <p className="text-lg font-medium">No reply is drafted for this message.</p>
+      <p className="mt-1 text-base text-muted">The model&apos;s draft did not pass the checks twice, so none of it is shown. Use <span className="text-text">Generate again</span>, or reply to the tenant personally. Nothing was prepared to send.</p>
+    </section>
+  );
   return (
     <section aria-label="Escalation" className="mt-4 max-w-prose" role="note">
       <p className="text-lg font-medium">No reply is drafted for this message.</p>

@@ -121,5 +121,6 @@ export function escalationKind(reasons: string[], flags: string[] = []): string 
   if (has("urgent_hazard") || flags.includes("urgent")) return "Possible safety hazard";
   if (flags.includes("critical_incident") || reasons.includes(REASON.balanceCrosscheck)) return "Consistency check failed";
   if (flags.includes("provider_failed") || flags.includes("budget_exhausted")) return "Model unavailable";
+  if (flags.includes("verification_failed")) return "Draft did not pass the checks";
   return "Safety rule";
 }
