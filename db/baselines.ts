@@ -19,10 +19,13 @@ export const USABLE_BASELINE_SQL = `(r.status = 'completed' AND (r.mode <> 'fall
 
 /** The newest usable shared baseline per seeded scenario that was produced by an older prompt or wording version than the running code
  *  (or by code that did not record a version). Parameters: $1 = PROMPT_VERSION, $2 = TEMPLATE_VERSION. */
+/** A draft the model wrote and the checks rejected twice is a usable baseline only so that seeding terminates; it is not a good one to show first.
+ *  `--refresh` therefore asks again for any scenario whose newest baseline is one (the old run stays as history). */
 export const STALE_BASELINE_SQL = `SELECT m.id, m.scenario_label AS label FROM messages m
   JOIN LATERAL (SELECT r.* FROM runs r WHERE r.message_id = m.id AND r.visitor_hash IS NULL AND ${USABLE_BASELINE_SQL} ORDER BY r.created_at DESC LIMIT 1) r ON true
   WHERE m.source = 'seeded' AND m.scenario_label IS NOT NULL
-    AND (r.prompt_version <> $1 OR NOT EXISTS (SELECT 1 FROM trace_events t WHERE t.run_id = r.id AND t.stage = 'pipeline_started' AND t.payload->>'template_version' = $2))`;
+    AND ((r.mode = 'fallback' AND r.flags ? 'verification_failed')
+         OR r.prompt_version <> $1 OR NOT EXISTS (SELECT 1 FROM trace_events t WHERE t.run_id = r.id AND t.stage = 'pipeline_started' AND t.payload->>'template_version' = $2))`;
 export const staleParams = (): [string, string] => [PROMPT_VERSION, TEMPLATE_VERSION];
 
 export interface BaselineResult { created: number; kept: number; failed: { label: string; reason: string }[] }
@@ -40,7 +43,14 @@ export async function seedBaselines(provider: LLMProvider, log: (s: string) => v
   for (const m of todo) {
     if (m.ok && !stale.has(m.id)) { kept++; continue; }
     try {
-      const { runId } = await startRun({ messageId: m.id, idempotencyKey: randomUUID(), provider, visitor: null });
+      // A model that fails the checks is not deterministic: ask up to three times for a draft that passes before settling for the fallback.
+      let runId = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        runId = (await startRun({ messageId: m.id, idempotencyKey: randomUUID(), provider, visitor: null })).runId;
+        const bad = await withScope(appUrl(), { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) =>
+          (await db.query(`SELECT 1 FROM runs WHERE id = $1 AND mode = 'fallback' AND flags ? 'verification_failed'`, [runId])).rowCount === 1);
+        if (!bad || !opts.refresh) break;
+      }
       const usable = await withScope(appUrl(), { orgId: DEMO_ORG_ID, view: "inbox" }, async (db) =>
         (await db.query(`SELECT 1 FROM runs r WHERE r.id = $1 AND ${USABLE_BASELINE_SQL}`, [runId])).rowCount === 1);
       if (usable) { created++; log(`baseline run for ${m.label}`); }
