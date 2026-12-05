@@ -61,7 +61,7 @@ export function watchInbox(h: { onRows: (e: RowsEvent) => void; onState: (s: Fee
     src.addEventListener("rows", (e) => { h.onRows(JSON.parse((e as MessageEvent<string>).data) as RowsEvent); });
     src.onopen = () => { clearBlip(); h.onState(serverMode === "live" ? "live" : "polling"); };
     // CLOSED means the server refused (stream cap) or the response was not a stream; the browser does not retry then. CONNECTING means it will.
-    // A stream is closed on purpose every 70 s and the browser reopens it at once, so "reconnecting" is shown only when that takes longer than this.
+    // A stream is closed on purpose shortly before the platform's function limit and the browser reopens it at once, so "reconnecting" is shown only when that takes longer than this.
     src.onerror = () => { if (src.readyState === EventSource.CLOSED) { clearBlip(); fallBack(); } else if (!blip) blip = setTimeout(() => { blip = null; h.onState("reconnecting"); }, RECONNECT_GRACE_MS); };
   };
   open();

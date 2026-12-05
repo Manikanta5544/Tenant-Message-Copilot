@@ -1,5 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,16 +10,22 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const HOST = "db.private.test";
 
+// The certificates are made with OpenSSL. Git for Windows ships one that is not on PATH, so it is looked for there too.
+const openssl = [process.env.OPENSSL, "openssl", "C:\\Program Files\\Git\\usr\\bin\\openssl.exe", "C:\\Program Files (x86)\\Git\\usr\\bin\\openssl.exe"]
+  .find((c): c is string => !!c && (path.isAbsolute(c) ? existsSync(c) : spawnSync(c, ["version"], { stdio: "ignore" }).status === 0));
+// Where CI runs, a missing OpenSSL is a broken runner and fails the suite. On a developer machine the test is skipped, and the reason is printed.
+if (!openssl && !process.env.CI) console.warn("private-ca: OpenSSL not found (set OPENSSL to its path); the private-CA connection tests are skipped on this machine.");
+
 // A database behind a private certificate authority: a server that speaks just enough of the Postgres protocol to accept a verified TLS
 // connection and answer the start-up message, with a certificate signed by a CA that no system trusts. The client is a separate process because
 // Node reads NODE_EXTRA_CA_CERTS once, at start.
-describe("a database behind a private certificate authority", () => {
+describe.skipIf(!openssl && !process.env.CI)("a database behind a private certificate authority", () => {
   let dir: string, port: number, server: net.Server;
   const open: net.Socket[] = [];
 
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "private-ca-"));
-    const sh = (...args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" });
+    const sh = (...args: string[]) => execFileSync(openssl ?? "openssl", args, { cwd: dir, stdio: "ignore" });
     sh("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Private test CA", "-days", "2");
     sh("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", `/CN=${HOST}`);
     writeFileSync(path.join(dir, "ext.cnf"), `subjectAltName=DNS:${HOST}\n`);
@@ -38,7 +44,7 @@ describe("a database behind a private certificate authority", () => {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     port = (server.address() as net.AddressInfo).port;
   });
-  afterAll(() => { for (const s of open) s.destroy(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+  afterAll(() => { for (const s of open) s.destroy(); server?.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
   const connect = async (extraCa: string | null) => {
     const env: NodeJS.ProcessEnv = { ...process.env };

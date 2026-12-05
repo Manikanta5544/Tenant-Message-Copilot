@@ -19,7 +19,7 @@ export default function SystemLive() {
     let alive = true; let t: ReturnType<typeof setTimeout>;
     const load = async () => {
       if (!document.hidden) {
-        try { const r = await fetch("/api/system"); if (!r.ok) throw new Error(); const j = (await r.json()) as SystemStats; if (alive) { setS(j); setErr(false); } } catch { if (alive) setErr(true); }
+        try { const r = await fetch("/api/system"); if (!r.ok) { await r.body?.cancel(); throw new Error(); } const j = (await r.json()) as SystemStats; if (alive) { setS(j); setErr(false); } } catch { if (alive) setErr(true); }
       }
       if (alive) t = setTimeout(load, 5000);
     };

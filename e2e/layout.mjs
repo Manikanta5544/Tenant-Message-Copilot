@@ -20,7 +20,7 @@ const EXT = () => {
 const STATUS = { demo_mode: true, synthetic_data: true, as_of: "2026-11-19", provider_mode: "live", model_name: "openai/gpt-oss-120b", provider_backend: "groq", mock_with_key: false, provider: "reachable", models: null, budget: { day: "2026-11-19", cap_micro_usd: 1000000, remaining_micro_usd: 900000, runs_used: 3, runs_cap: 100 } };
 
 /** The status text arrives after the page has painted and is longer than the placeholder. The controls beside it must not move when it does. */
-export async function statusBarStability({ browser, BASE, check, widths }) {
+export async function statusBarStability({ browser, BASE, check, widths, expectFeed }) {
   for (const w of widths) {
     const ctx = await newVisitor(browser, { viewport: { width: w, height: 900 } });
     const page = await ctx.newPage();
@@ -30,14 +30,16 @@ export async function statusBarStability({ browser, BASE, check, widths }) {
     const line = page.getByTestId("status-line");
     await line.waitFor({ state: "attached" });
     check((await line.innerText()) === "Synthetic data", `${w}px: the status bar starts with the short placeholder`);
-    await page.getByTestId("live-state").waitFor({ state: "attached", timeout: 8000 });
+    // The feed state exists only while the page holds a stream, and the page opens one only once the inbox has loaded. Without a database it never does.
+    // Where it can appear it is waited for first, so that its arrival is not mistaken for a move; where it cannot, the wait is short.
+    await page.getByTestId("live-state").waitFor({ state: "attached", timeout: expectFeed ? 8000 : 3000 }).catch((e) => { if (expectFeed) throw e; });
     const before = await boxes();
     await page.waitForFunction(() => /gpt-oss-120b/.test(document.querySelector("[data-testid=status-line]")?.textContent ?? ""), null, { timeout: 8000 });
     check(JSON.stringify(await boxes()) === JSON.stringify(before), `${w}px: the controls beside the status text, including the right edge of the feed state, do not move when it arrives (${JSON.stringify(before)})`);
-    const overlap = await page.evaluate(() => {
+    const overlap = await page.evaluate((feed) => {
       const t = document.querySelector("[data-testid=status-line]")?.getBoundingClientRect(), l = document.querySelector("[data-testid=live-state]")?.getBoundingClientRect(), f = document.querySelector("footer")?.getBoundingClientRect();
-      return { clear: !!t && !!l && t.right <= l.left + 0.5, inside: !!t && !!f && t.right <= f.right };
-    });
+      return { clear: !!t && (!feed || (!!l && t.right <= l.left + 0.5)), inside: !!t && !!f && t.right <= f.right };
+    }, expectFeed);
     check(overlap.clear && overlap.inside, `${w}px: the status text ends before the feed state and inside the footer`);
     await ctx.close();
   }
@@ -119,7 +121,7 @@ export async function layoutMatrix({ browser, BASE, check, tolerateApiErrors = f
     check(failed.length === 0 && probs.length === 0, `${tag}: ${ok.length} layout checks${failed.length ? " FAILED: " + failed.join("; ") : ""}${probs.length ? " console: " + JSON.stringify(probs.slice(0, 2)) : ""}`);
     await ctx.close();
   }
-  await statusBarStability({ browser, BASE, check, widths });
+  await statusBarStability({ browser, BASE, check, widths, expectFeed: !tolerateApiErrors });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("layout.mjs")) {

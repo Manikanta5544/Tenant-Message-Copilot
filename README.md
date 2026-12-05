@@ -58,7 +58,7 @@ LLM_OUTPUT_HEADROOM=1000
 
 Other endpoints work by changing `LLM_BASE_URL` and the model names (OpenRouter, Together, Gemini's OpenAI endpoint, local Ollama at `http://localhost:11434/v1`). If the endpoint rejects JSON mode set `LLM_JSON_MODE=false`. Anthropic is still available via `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`. Model names change (Groq shut down its Llama 3.x IDs on 16 Aug 2026): run `npm run models` to check every configured ID against your key, and note the status bar and `/api/demo/status` report per-role availability. The defaults come from Groq's deprecations page, not from a call with your key.
 
-Then record real runs: `npm run eval` (live; saves scores to `eval_runs` and responses to `evals/fixtures/recorded.json`). After that `npm run eval:replay` and `PROVIDER_MODE=replay` serve those recordings, labelled "Replay". Free tiers are rate limited; the app returns a holding reply when the provider fails.
+Then record real runs: `npm run eval` (live; saves scores to `eval_runs` and responses, with the date they were made at, to `evals/fixtures/recorded.json`). Commit the recording only when the run's gate is valid. After that `npm run eval:replay` and `PROVIDER_MODE=replay` serve those recordings, labelled "Replay". Free tiers are rate limited; the app returns a holding reply when the provider fails.
 
 ## Environment variables
 

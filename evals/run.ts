@@ -33,18 +33,21 @@ export function loadCases(tier: 1 | 2, dir = path.join(here, "cases")): Case[] {
   return all.filter((c) => c.tier <= tier);
 }
 
-export interface EvalOptions { paceMs?: number; mode: EvalMode; tier: 1 | 2; appUrl: string; ownerUrl: string; save: boolean; asOf?: string; provider?: LLMProvider; cases?: Case[]; log?: (s: string) => void }
+export interface EvalOptions { paceMs?: number; mode: EvalMode; tier: 1 | 2; appUrl: string; ownerUrl: string; save: boolean; asOf?: string; provider?: LLMProvider; cases?: Case[]; fixture?: string; log?: (s: string) => void }
 
 export async function runEval(o: EvalOptions) {
-  const asOf = o.asOf ?? demoAsOf();
+  const fixture = o.fixture ?? FIXTURE_FILE;
+  let asOf = o.asOf ?? demoAsOf();
   const cases = o.cases ?? loadCases(o.tier);
   let provider = o.provider;
   let recorder: RecordingProvider | null = null;
   if (!provider) {
     if (o.mode === "mock") provider = new MockProvider();
     else if (o.mode === "replay") {
-      const rp = new ReplayProvider(FIXTURE_FILE);
-      if (rp.size === 0) throw Object.assign(new Error("no recorded model responses found at evals/fixtures/recorded.json. A recording is produced only by a live run (`npm run eval` with LLM_API_KEY, or ANTHROPIC_API_KEY with LLM_PROVIDER=anthropic), which writes the file. Nothing was replayed or invented."), { code: "NO_RECORDING" });
+      const rp = new ReplayProvider(fixture);
+      if (rp.size === 0) throw Object.assign(new Error(`no recorded model responses found at ${fixture}. A recording is produced only by a live run (\`npm run eval\` with LLM_API_KEY, or ANTHROPIC_API_KEY with LLM_PROVIDER=anthropic), which writes the file. Nothing was replayed or invented.`), { code: "NO_RECORDING" });
+      // The date is part of every recorded request, so a recording is replayed at the date it was made, whatever DEMO_AS_OF_DATE says here.
+      if (!o.asOf && rp.asOf) asOf = rp.asOf;
       provider = rp;
     } else {
       if (!liveConfigured()) throw new Error("live eval needs a model key (LLM_API_KEY for Groq or any OpenAI-compatible endpoint, or ANTHROPIC_API_KEY with LLM_PROVIDER=anthropic); none is set, so no live result exists (unverified).");
@@ -56,7 +59,7 @@ export async function runEval(o: EvalOptions) {
         const dead = Object.entries(av.roles).filter(([, r]) => !r.available).map(([k, r]) => `${k}=${r.model}`);
         if (dead.length) throw new Error(`configured model(s) not available to this key: ${dead.join(", ")}. Run \`npm run models\` and set LLM_MODEL_* accordingly.`);
       }
-      recorder = new RecordingProvider(createProvider(), FIXTURE_FILE);
+      recorder = new RecordingProvider(createProvider(), fixture, asOf);
       provider = recorder;
     }
   }
@@ -131,17 +134,18 @@ export function formatTable(r: Awaited<ReturnType<typeof runEval>>, mode: EvalMo
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? process.argv[i + 1] : undefined; };
   const mode = (arg("mode") ?? "mock") as EvalMode;
+  const fixture = arg("fixture");
   const tier = Number(arg("tier") ?? 1) as 1 | 2;
   const appUrl = process.env.DATABASE_URL_APP, ownerUrl = process.env.DATABASE_URL_OWNER;
   if (!appUrl || !ownerUrl) { console.error("DATABASE_URL_APP and DATABASE_URL_OWNER are required."); process.exit(2); }
-  runEval({ mode, tier, appUrl, ownerUrl, save: !process.argv.includes("--no-save") && (tier === 1 || process.argv.includes("--save-extended")) }).then(async (r) => {
+  runEval({ mode, tier, appUrl, ownerUrl, fixture, save: !process.argv.includes("--no-save") && (tier === 1 || process.argv.includes("--save-extended")) }).then(async (r) => {
     console.log(formatTable(r, mode));
     await closeAllPools();
     process.exit(r.gate.ok ? 0 : 1);
   }, async (e) => {
     await closeAllPools();
     // Replay with nothing recorded is "not run", never a pass and never a failure: exit 0 with an unmistakable line. A real mismatch still exits 1.
-    if (e?.code === "NO_RECORDING") { console.log(`NOT RUN: replay found no recording at evals/fixtures/recorded.json (no result, unverified).\n${e.message}`); process.exit(0); }
+    if (e?.code === "NO_RECORDING") { console.log(`NOT RUN: replay found no recording (no result, unverified).\n${e.message}`); process.exit(0); }
     console.error(e.message); process.exit(2);
   });
 }

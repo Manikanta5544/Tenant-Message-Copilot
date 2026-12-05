@@ -10,7 +10,8 @@ import { ADJUDICATE_SYSTEM, AdjudicationSchema, CHECK_SYSTEM, ClassificationSche
 
 type Kind = "classify" | "draft" | "check" | "adjudicate";
 interface Entry { kind: Kind; input_hash: string; result: ProviderResult<unknown>; recorded_at_model: string }
-export type FixtureFile = { version: 1; entries: Record<string, Entry> };
+/** `as_of` is the demo date every recorded request carried. The date is part of each request, so a recording only matches when replayed at that date. */
+export type FixtureFile = { version: 1; as_of?: string; entries: Record<string, Entry> };
 
 /** Hash of every prompt and output schema: editing either invalidates old recordings even if PROMPT_VERSION was not bumped. */
 export const PROMPT_FINGERPRINT = `${PROMPT_VERSION}:${createHash("sha256").update(JSON.stringify([TRIAGE_SYSTEM, DRAFT_SYSTEM, CHECK_SYSTEM, ADJUDICATE_SYSTEM, [ClassificationSchema, DraftSchema, SemanticResultSchema, AdjudicationSchema].map((x) => z.toJSONSchema(x))])).digest("hex").slice(0, 12)}`;
@@ -25,13 +26,17 @@ export function loadFixtures(file: string): FixtureFile {
 export class RecordingProvider implements LLMProvider {
   readonly label = "live" as const;
   private fx: FixtureFile;
-  constructor(private inner: LLMProvider, private file: string) { this.fx = loadFixtures(file); }
+  constructor(private inner: LLMProvider, private file: string, private asOf: string) {
+    // Responses recorded at another date cannot be served at this one, so they are not carried into the new file.
+    const loaded = loadFixtures(file);
+    this.fx = loaded.as_of && loaded.as_of !== asOf ? { version: 1, entries: {} } : loaded;
+  }
   private async rec(kind: Kind, input: unknown, run: () => Promise<ProviderResult<unknown>>) {
     const r = await run();
     this.fx.entries[keyFor(kind, input)] = { kind, input_hash: keyFor(kind, input), result: r, recorded_at_model: r.usage.model };
     return r;
   }
-  flush() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.fx, null, 1)); }
+  flush() { this.fx.as_of = this.asOf; fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.fx, null, 1)); }
   classify(i: Parameters<LLMProvider["classify"]>[0]) { return this.rec("classify", i, () => this.inner.classify(i)); }
   draft(i: Parameters<LLMProvider["draft"]>[0]) { return this.rec("draft", i, () => this.inner.draft(i)); }
   check(i: Parameters<LLMProvider["check"]>[0]) { return this.rec("check", i, () => this.inner.check(i)); }
@@ -43,6 +48,7 @@ export class ReplayProvider implements LLMProvider {
   private fx: FixtureFile;
   constructor(file: string) { this.fx = loadFixtures(file); }
   get size() { return Object.keys(this.fx.entries).length; }
+  get asOf() { return this.fx.as_of; }
   private get(kind: Kind, input: unknown): ProviderResult<unknown> {
     const e = this.fx.entries[keyFor(kind, input)];
     if (!e) throw new ProviderError("unavailable", `no recorded ${kind} response for this input`);
