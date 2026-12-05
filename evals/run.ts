@@ -63,7 +63,7 @@ export async function runEval(o: EvalOptions) {
       provider = recorder;
     }
   }
-  const owner = new pg.Client(pgConfig(o.ownerUrl, "DATABASE_URL_OWNER"));
+  const owner = new pg.Client(pgConfig(o.ownerUrl, "DATABASE_URL_OWNER", { connectionTimeoutMillis: 8000, keepAlive: true }));
   await owner.connect();
   const results: CaseResult[] = [];
   try {

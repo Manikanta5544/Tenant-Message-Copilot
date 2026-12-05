@@ -63,7 +63,7 @@ for (const label of Object.keys(want)) {
   const total = ms(t1); done[label] = { id: pb.run_id, run };
   const models = [...new Set(run.trace.map((x) => x.model).filter(Boolean))].join(",");
   const fellBack = run.trace.some((x) => /fallback/i.test(x.outcome ?? "")) || run.run.mode === "fallback";
-  t(`${label}: finished in ${total} ms (${want[label].note})`, want[label].check(run), `route=${run.run.route} mode=${run.run.mode} lang=${run.run.language} models=${models} flags=${(run.run.flags ?? []).join("|") || "-"}${fellBack ? " FELL BACK" : ""}`);
+  t(`${label}: finished in ${total} ms (${want[label].note})`, want[label].check(run), `route=${run.run.route} mode=${run.run.mode} lang=${run.run.language} models=${models} flags=${(run.run.flags ?? []).join("|") || "-"}${fellBack ? " FELL BACK" : ""}${(run.run.verification ?? []).filter((l) => !l.ok && !l.skipped).map((l) => ` | ${l.name}: ${(l.issues ?? []).join("; ").slice(0, 160)}`).join("")}`);
   t(`${label}: ran on the live model, not a fallback`, run.run.mode === "live" && !fellBack, `mode=${run.run.mode}`);
   t(`${label}: facts shown are backed by evidence`, run.run.segments.filter((s) => s.type === "fact").every((s) => run.run.facts.some((f) => f.id === s.refId)));
   t(`${label}: no secret or stack in the payload`, !/sk-|gsk_|postgres:\/\/|node_modules|\bat \w+ \(/.test(JSON.stringify(run)));
