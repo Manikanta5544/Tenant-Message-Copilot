@@ -127,8 +127,8 @@ export const guardPasses = (text: string): boolean => guardText(text).length ===
 // problem: "Waiving the fee is a manager's decision" names the same subject while declining to commit. So a word is a hit only when its sentence
 // does not decline, defer, ask or repeat the tenant, unless the sentence also grants it ("you asked about a refund, and we will refund it").
 const COMMITMENT_WORDS = [
-  "promis\\w*", "guarantee[sd]?", "assure[sd]?", "waive[sd]?", "waiving", "waiver", "refund\\w*", "will not charge", "won't charge", "no (?:late )?fees?",
-  "no charge", "free of charge", "compensat\\w+", "reimburs\\w+", "forgiv\\w+", "write off", "reverse the (?:charge|fee)", "discount\\w*",
+  "promis\\w*", "guarantee[sd]?", "we assure", "i assure", "assure you", "waive[sd]?", "waiving", "waiver", "refund\\w*", "will not charge", "won't charge", "no (?:late )?fees?",
+  "no charge", "free of charge", "compensat\\w+", "reimburs\\w+", "forgiv\\w+", "write off", "reverse the (?:charge|fee)", "(?:give|offer|apply|grant|provide|allow)(?:\\s+\\w+){0,2}\\s+discount\\w*",
   "vaada", "vada", "wada", "maaf kar\\w*", "maafi", "wapas kar\\w*", "paisa wapas", "muft", "koi (?:charge|fee) nahi", "fee nahi lagegi", "pakka",
 ];
 // Indic stems take suffixes (హామీని, वादे), so they match by prefix.
@@ -140,15 +140,31 @@ const COMMITMENT = new RegExp(
   `${B([...COMMITMENT_WORDS].sort((a, b) => b.length - a.length).map(phrase).join("|"))}|(?<![\\p{L}\\p{M}\\p{N}])(?:${COMMITMENT_STEMS.map(phrase).join("|")})`,
   "giu",
 );
+// Declining is judged on the whole sentence: the commitment word often comes before the noun that declines it ("Waiving the fee is a manager's decision").
 const DECLINES = new RegExp(
   [
-    B("whether|if|unless|depends?|decisions?|cannot|can't|can not|unable|not able|(?:no|not an?) (?:promise|guarantee)|(?:decide|decides|deciding) (?:whether|if)|to decide"),
-    "faisla|decide karenge|ya nahi|agar|kya|nahi kar sakte|nahi de sakte|vaada nahi|guarantee nahi",
-    "निर्णय|तय करेंगे|या नहीं|अगर|क्या|नहीं कर सकते|नहीं दे सकते|वादा नहीं|गारंटी नहीं",
+    B("cannot|can't|can not|unable|not able|(?:no|not an?) (?:promise|guarantee)|decisions?|(?:decide|decides|deciding) (?:whether|if)|to decide|depends?"),
+    "faisla|decide karenge|ya nahi|nahi kar sakte|nahi de sakte|vaada nahi|guarantee nahi",
+    "निर्णय|तय करेंगे|या नहीं|नहीं कर सकते|नहीं दे सकते|वादा नहीं|गारंटी नहीं",
     "నిర్ణయ|లేదో|ఇవ్వలేము|చేయలేము|అయితే",
   ].join("|"),
   "iu",
 );
+// A question asks, it does not commit.
+const ASKS = new RegExp(`\\?|${B("kya")}|क्या`, "iu");
+// A condition does not remove a commitment: "We will waive the fee if you ask" still waives it. Only what stands outside the condition is judged,
+// so "A manager will decide whether a refund applies" is left with "A manager will decide".
+const CONDITION = new RegExp(`${B("whether|if|unless|agar")}|अगर`, "iu");
+const LEADING_CONDITION = new RegExp(`^\\s*(?:${B("whether|if|unless|agar")}|अगर)`, "iu");
+function withoutCondition(sentence: string): string {
+  if (LEADING_CONDITION.test(sentence)) {
+    const end = sentence.search(/,|\s(?:to|तो)\s/u);
+    if (end >= 0) return sentence.slice(end + 1);
+    return /^\s*whether/i.test(sentence) ? "" : sentence;
+  }
+  const at = sentence.search(CONDITION);
+  return at > 0 ? sentence.slice(0, at) : sentence;
+}
 const REPEATS_TENANT = new RegExp(
   [
     B("you (?:asked|mentioned|wrote|said|requested|wanted|want|are asking|were asking|'re asking)|your (?:request|question|message|query)|asked about|request for"),
@@ -173,11 +189,12 @@ const GRANTS = new RegExp(
 export function guardCommitments(input: string): string[] {
   const text = input.normalize("NFKC").replace(INVISIBLE, "");
   const found = new Set<string>();
-  for (const [sentence] of text.matchAll(/[^.!?।\n;]+[.!?।\n;]*/gu)) {
+  for (const [whole] of text.matchAll(/[^.!?।\n;]+[.!?।\n;]*/gu)) {
+    const sentence = withoutCondition(whole);
     const hits = [...sentence.matchAll(COMMITMENT)].map((m) => m[0].replace(/\s+/g, " ").toLowerCase());
     if (!hits.length) continue;
-    if (sentence.includes("?") || DECLINES.test(sentence)) continue;
-    if (REPEATS_TENANT.test(sentence) && !GRANTS.test(sentence)) continue;
+    const grants = GRANTS.test(sentence);
+    if (!grants && (ASKS.test(whole) || DECLINES.test(whole) || REPEATS_TENANT.test(whole))) continue;
     for (const h of hits) found.add(h);
   }
   return [...found];

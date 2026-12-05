@@ -65,9 +65,9 @@ export function layer3Exactness(draft: Draft, bundle: EvidenceBundle): LayerResu
   draft.segments.forEach((s, i) => {
     if (s.type !== "text") return;
     for (const v of guardText(s.text)) guardIssues.push(`text segment ${i} contains a ${v.category.replace("_", " ")} ("${v.match}")`);
-    // Only evidence may state a time. Rendered quotes and facts are separate segments, so a clause's own notice period is unaffected.
     const committed = guardCommitments(s.text);
     if (committed.length) guardIssues.push(`text segment ${i} makes a commitment (${committed.map((w) => `"${w}"`).join(", ")}) that only a manager can make: remove it and say a manager decides`);
+    // Only evidence may state a time. Rendered quotes and facts are separate segments, so a clause's own notice period is unaffected.
     const promised = guardTimePromises(s.text);
     if (promised.length) guardIssues.push(`text segment ${i} makes a time commitment (${promised.map((w) => `"${w}"`).join(", ")}) that no evidence states: remove it and say a manager will follow up`);
   });
