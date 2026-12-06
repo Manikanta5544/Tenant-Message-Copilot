@@ -81,7 +81,7 @@ export default function Overview({ rows, facts, onSelect }: { rows: InboxRow[]; 
           <p className="mt-1 text-base text-muted">It shows the whole path: the claim is checked against the ledger, the draft quotes only verified values, and the route asks for review.</p>
           <ol className="mt-3 space-y-1 text-base">
             {SCENARIOS.map((s, i) => (rows.length === 0 || rows.some((r) => r.scenario_label === s.label)) && (
-              <li key={s.label} className="flex gap-2">
+              <li key={s.label} className="flex items-baseline gap-2">
                 <span className="tnum w-4 shrink-0 text-right text-muted">{i + 1}.</span>
                 {rows.length === 0 ? <span className="min-h-8 px-1 text-muted">{s.line}</span> : (
                   <button type="button" onClick={() => open(s.label)} className="t -my-0.5 min-h-8 rounded px-1 text-left hover:bg-bg-subtle focus-visible:bg-bg-subtle">

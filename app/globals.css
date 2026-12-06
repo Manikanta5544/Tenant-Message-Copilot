@@ -118,7 +118,8 @@ html, body { overflow-x: clip; }
 .nav-active::before { content: ""; position: absolute; background: var(--accent); left: 0; right: 0; bottom: -1px; height: 2px; }
 .panes { display: flex; height: 100%; min-height: 0; min-width: 0; }
 .pane-list { display: flex; flex-direction: column; flex: none; width: 100%; min-height: 0; min-width: 0; border-color: var(--border); }
-.pane-detail { flex: 1 1 0%; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: clip; }
+/* scroll-padding keeps a focused control from sliding under the pinned decision bar. */
+.pane-detail { flex: 1 1 0%; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: clip; scroll-padding-bottom: 6rem; }
 .detail-grid { display: block; min-width: 0; }
 .detail-main { min-width: 0; }
 .evidence-dock { display: none; }

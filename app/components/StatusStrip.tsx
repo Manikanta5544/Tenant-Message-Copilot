@@ -7,7 +7,7 @@ import { Icon } from "./ui/Icon";
 
 const NEXT: Record<string, string> = { draft_ready: "Read it, check the values, approve", needs_review: "Check each value, then approve", escalate_only: "Handle this one yourself" };
 
-/** The status, in one strip above the draft: dot, bold label, one reason sentence, the next action. Two lines below 1500 px (state and reason, then the action), one baseline-aligned row above. No banner, no tint. */
+/** The status, in one strip above the draft: dot, bold label, one reason sentence, the next action. Two lines at every width (state and reason, then the action): a one-row layout wrapped the reason into a ragged column on wide screens. No banner, no tint. */
 /** "6 of 6 checks passed" or "2 flagged: Exactness, Policy" (the layers that did not pass). */
 export function verificationSummary(layers: LayerView[]): { text: string; flagged: boolean } | null {
   const ran = layers.filter((l) => !l.skipped);
@@ -21,13 +21,13 @@ export default function StatusStrip({ run, onVerification }: { run: RunView; onV
   const status = statusOf(run.route);
   const d = decisionSentences({ route: run.route as Route | null, reasons: run.route_reasons, intent: run.intent, flags: run.flags });
   return (
-    <section aria-label="Decision" className="flex flex-col gap-y-0.5 border-y border-border py-2 2xl:min-h-10 2xl:flex-row 2xl:items-baseline 2xl:gap-x-3">
-      <div className="flex items-baseline gap-x-3 2xl:contents">
+    <section aria-label="Decision" className="flex flex-col gap-y-0.5 border-y border-border py-2">
+      <div className="flex items-baseline gap-x-3">
         <span className="self-center"><Dot status={status} /></span>
         <h2 className="shrink-0 text-base">{STATUS_WORD[status]}</h2>
         <p className="min-w-0 flex-1 text-base text-muted">{d.why}</p>
       </div>
-      <p className="flex flex-wrap items-baseline gap-x-4 pl-[22px] text-base 2xl:pl-0">
+      <p className="flex flex-wrap items-baseline gap-x-4 pl-[22px] text-base">
         <span className="font-medium text-text">{NEXT[run.route ?? "needs_review"]}</span>
         {sum && onVerification && <button type="button" onClick={onVerification} className="t rounded text-sm text-accent underline underline-offset-4 hover:text-accent-hover" data-testid="verification-summary">{sum.text}</button>}
       </p>
