@@ -37,6 +37,7 @@
     "e2e:darkreader": "node e2e/darkreader.mjs",
     "explain": "node scripts/check-node.mjs && tsx --env-file-if-exists=.env scripts/explain.ts",
     "load": "node scripts/load.mjs",
+    "smoke:live": "node scripts/live-smoke.mjs",
     "perf": "node scripts/perf.mjs",
     "start:cluster": "node scripts/start-cluster.mjs",
     "roundtrips": "node scripts/check-node.mjs && tsx --env-file-if-exists=.env scripts/roundtrips.ts"
