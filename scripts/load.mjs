@@ -12,6 +12,20 @@ const N = Number(process.argv[2] ?? process.env.LOAD_VISITORS ?? 50);
 const BUDGET = { inbox: 120, run_get: 80, run_304: 30, create: 150, sse_first: 300 };
 const t = { inbox: [], run_get: [], run_304: [], create: [], sse_first: [], sse_done: [] };
 const codes = {}; let n429 = 0, total = 0, errors = 0;
+
+// Guard: this measures the application against a local production build with the mock or replay provider. Pointed at anything else the numbers
+// mean something different (and the run does real harm): a deployed link answers 50 simultaneous visitors from one address with the platform's
+// own throttling, and a live provider takes 50 model calls at once, runs out of quota, and falls back.
+const host = new URL(BASE).hostname;
+if (!["localhost", "127.0.0.1", "[::1]", "::1"].includes(host) && !process.argv.includes("--allow-remote")) {
+  console.error(`Refusing to load-test ${BASE}: it is not on this machine. A deployed link throttles one address that sends this many requests, so the result would measure that, not the app. Use PageSpeed Insights or a few paced requests there, or pass --allow-remote if you really mean it.`);
+  process.exit(2);
+}
+const mode = (await (await fetch(`${BASE}/api/demo/status`).catch(() => null))?.json().catch(() => null))?.provider_mode;
+if (mode === "live" && !process.argv.includes("--allow-live")) {
+  console.error(`Refusing to load-test a server in live mode: ${N} visitors would send ${N} real model calls at once, use the quota, and mostly fall back, which is not what the budgets measure. Start the server with PROVIDER_MODE=mock (or replay), a production build and TRUST_PROXY=1, as README "Load test" says, or pass --allow-live.`);
+  process.exit(2);
+}
 const note = (s) => { codes[s] = (codes[s] ?? 0) + 1; total++; if (s === 429) n429++; };
 const pct = (a, p) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
 const timed = async (bucket, fn) => { const t0 = performance.now(); const r = await fn(); if (bucket) t[bucket].push(performance.now() - t0); return r; };
